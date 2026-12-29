@@ -7,16 +7,16 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
   <style>
     :root {
-      --bg:     #0b1220;
-      --panel:  #111b2e;
-      --panel2: #162035;
-      --text:   #e7eefc;
-      --accent: #4ea1ff;
+      --bg:     #0e1319;
+      --panel:  #171e27;
+      --panel2: #1f2833;
+      --text:   #e8ecf2;
+      --accent: #5b9dff;
       --green:  #3ddc84;
       --yellow: #f5c842;
-      --red:    #ff4f4f;
-      --muted:  #a6b3d1;
-      --border: #223152;
+      --red:    #ff6b6b;
+      --muted:  #9ba8b8;
+      --border: #2b3542;
     }
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { height: 100%; }
@@ -232,7 +232,7 @@ tick(); setInterval(tick, 1000);
 
 // ── Map ──
 const map = L.map('map', { zoomControl: true }).setView([49.3783, 11.2134], 15);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   attribution: '&copy; OSM', maxZoom: 19
 }).addTo(map);
 
@@ -449,4 +449,4 @@ document.addEventListener('keydown', e => {
 });
   </script>
 </body>
-</html>
+</html>

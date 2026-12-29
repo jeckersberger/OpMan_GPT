@@ -8,7 +8,7 @@
   <!-- Leaflet -->
   <link rel="stylesheet" href="/static/lib/leaflet.css"/>
 
-  <link rel="stylesheet" href="/static/styles.css?v=10" />
+  <link rel="stylesheet" href="/static/styles.css?v=11" />
   <style>
     /* Puls-Animation für Live-GPS-Marker */
     @keyframes gps-pulse {
@@ -32,37 +32,31 @@
   </style>
 </head>
 <body>
-  <!-- Top Navigation -->
-  <header class="topbar">
-    <div class="brand">🚨 Einsatzleiter</div>
-    <nav class="topnav">
-      <button id="btnRefresh" class="navbtn">Aktualisieren</button>
-      <button id="btnLocate" class="navbtn">Zu mir</button>
-      <div class="divider"></div>
-      <span id="timerDisplay" style="font-family:monospace;font-size:1rem;color:#3ddc84;min-width:5ch;text-align:center;cursor:pointer;" title="Timer starten/pausieren" onclick="timerToggle()">00:00</span>
-      <button class="navbtn" style="font-size:.75rem;padding:.25rem .5rem;" onclick="timerReset()" title="Timer zurücksetzen">⏹</button>
-      <div class="divider"></div>
-      <a href="/protokoll" class="navbtn" style="text-decoration:none;">📋 Funkprotokoll</a>
-      <div class="divider"></div>
-      <a href="/auswertung" class="navbtn" style="text-decoration:none;">📊 Auswertung</a>
-      <div class="divider"></div>
-      <a href="/cases" class="navbtn" style="text-decoration:none;">📝 Fälle</a>
-      <div class="divider"></div>
-      <a href="/beobachter" class="navbtn" style="text-decoration:none;" target="_blank">👁 Beobachter</a>
-      <div class="divider"></div>
-      <button id="btnTestAlarm" class="navbtn" style="background:#3a2800;color:#f5c842;border:1px solid #f5c842;" onclick="showTestAlarmModal()">🔔 Testalarm</button>
-      <div class="divider"></div>
-      <button class="navbtn" style="background:#1a002a;color:#c084fc;border:1px solid #c084fc;" onclick="showUebungsendeModal()">🏁 Übungsende</button>
-      <div class="divider"></div>
-      <button class="navbtn" style="background:#2a0a0a;color:#ff6b6b;border:1px solid #ff6b6b;" onclick="showResetModal()">🔄 Reset</button>
-      <div class="divider"></div>
-      <span class="hint">Klick auf Karte = Koordinaten übernehmen</span>
-      <div class="divider"></div>
-      <span id="lanInfo" class="hint" style="cursor:pointer;color:#4ea1ff;" title="Handy-Zugang anzeigen" onclick="showLanModal()">📡 …</span>
-      <div class="divider"></div>
-      <button class="navbtn" style="background:#0a1a0a;color:#3ddc84;border:1px solid #3ddc84;font-size:.75rem;" onclick="showUpdateModal()">⬆ Update</button>
-    </nav>
-  </header>
+  {% set nav_rechts %}
+    <div class="timer">
+      <span id="timerDisplay" role="button" tabindex="0" title="Timer starten oder pausieren" onclick="timerToggle()" onkeydown="if(event.key==='Enter')timerToggle()">00:00</span>
+      <button onclick="timerReset()" title="Timer zurücksetzen" aria-label="Timer zurücksetzen">↺</button>
+    </div>
+    <button class="navbtn" id="lanInfo" title="Handy-Zugang und QR-Codes" onclick="showLanModal()">📡 …</button>
+    <details class="menu"><summary>Übung</summary>
+      <div class="menu-list">
+        <button id="btnTestAlarm" onclick="showTestAlarmModal()">Testalarm senden</button>
+        <a href="/beobachter" target="_blank">Beobachter-Ansicht öffnen</a>
+        <button onclick="showUebungsendeModal()">Übungsende senden</button>
+        <button class="danger" onclick="showResetModal()">Übung zurücksetzen</button>
+      </div>
+    </details>
+    <details class="menu"><summary>Mehr</summary>
+      <div class="menu-list">
+        <button id="btnRefresh">Aktualisieren</button>
+        <button id="btnLocate">Karte auf meinen Standort</button>
+        <a href="/einstellungen">Einstellungen</a>
+        <button onclick="showUpdateModal()">App aktualisieren</button>
+        <a href="/datenschutz" target="_blank">Datenschutz</a>
+      </div>
+    </details>
+  {% endset %}
+  {% include '_nav.html' %}
 
   <!-- Reset Modal -->
   <div id="resetModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:9999;align-items:center;justify-content:center;">
@@ -83,7 +77,7 @@
           <span style="color:#ff6b6b;">⚠ Trupps + Einsätze komplett löschen</span>
         </label>
       </div>
-      <p style="font-size:.75rem;color:#f5c842;margin-bottom:1rem;">Immer zurückgesetzt: Falldokumentationen (P1–P6), Zuweisungen, Missionsstatus.</p>
+      <p style="font-size:.75rem;color:#f5c842;margin-bottom:1rem;">Immer zurückgesetzt: Falldokumentationen, Zuweisungen, Missionsstatus.</p>
       <div style="display:flex;gap:.75rem;justify-content:flex-end;">
         <button onclick="document.getElementById('resetModal').style.display='none'" style="padding:.5rem 1rem;background:#222;color:#aaa;border:1px solid #444;border-radius:8px;cursor:pointer;font-family:inherit;">Abbrechen</button>
         <button onclick="doReset()" style="padding:.5rem 1.2rem;background:#ff6b6b;color:#000;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-family:inherit;">🔄 Zurücksetzen</button>
@@ -198,19 +192,15 @@
       <h2>Einsatztrupps</h2>
 
 <section class="panel">
-        <h3>Neues EVT</h3>
-        <div class="formrow">
-          <input id="teamCallsign" placeholder="Funkrufname (z.B. Florian 40/1, optional)" style="flex:1" />
-        </div>
-        <div class="formrow">
-          <button id="btnCreateTeam" style="width:100%">+ Neues EVT anlegen</button>
+        <div class="row">
+          <input id="teamCallsign" placeholder="Funkrufname (optional)" aria-label="Funkrufname" style="flex:1"/>
+          <button id="btnCreateTeam">Trupp anlegen</button>
         </div>
         <input id="teamColor" type="hidden" value="#4ea1ff" />
-        <div class="tiny" style="margin-top:2px">Name wird automatisch vergeben (EVT 1, EVT 2, …). Funkrufname nur bei Fahrzeugen o.ä.</div>
+        <div class="tiny">Den Namen vergibt OpMan selbst (EVT 1, EVT 2 …).</div>
       </section>
 
       <section class="panel">
-        <h3>Schnellkoordination</h3>
         <div id="teamsList" class="list"></div>
       </section>
     </aside>
@@ -218,11 +208,11 @@
     <!-- Center: Map -->
     <section class="mapwrap">
       <div id="map"></div>
+      <div class="mapmove"><button id="btnMove" aria-pressed="false" onclick="toggleMoveMode()">Einsätze verschieben</button></div>
       <div class="maphud">
         <div>Auswahl: <span id="selectionLabel">—</span></div>
-        <div>Letzter Kartenklick: <span id=”lastClick”>—</span></div>
-        <div>what3words: <span id=”lastClickW3w”>—</span></div>
-        <div class=”tiny”>Tipp: Nutze „Kartenklick übernehmen” bei Trupp/Einsatz.</div>
+        <div>Letzter Kartenklick: <span id="lastClick">—</span></div>
+        <div>what3words: <span id="lastClickW3w">—</span></div>
       </div>
     </section>
 
@@ -235,20 +225,22 @@
       <input id="missionLng" type="hidden" />
 
       <section class="panel">
-        <h3>➕ Spontaner Einsatz</h3>
-        <div style="display:flex;flex-direction:column;gap:.4rem;padding:.4rem 0;">
-          <input type="text" id="quickCaseTitle" placeholder="Einsatzstichwort (z.B. Fahrradunfall)" style="background:var(--panel2);border:1px solid var(--border);border-radius:5px;color:var(--text);padding:.35rem .5rem;font-size:.82rem;">
-          <input type="text" id="quickCasePatient" placeholder="Patientenname (optional)" style="background:var(--panel2);border:1px solid var(--border);border-radius:5px;color:var(--text);padding:.35rem .5rem;font-size:.82rem;">
-          <input type="text" id="quickCaseW3w" placeholder="///what3words (wird bei Klick ausgefüllt)" readonly style="background:var(--panel2);border:1px solid var(--border);border-radius:5px;color:#4ea1ff;padding:.35rem .5rem;font-size:.82rem;font-family:monospace;cursor:default;">
-          <div style="display:flex;gap:.4rem;align-items:center;">
-            <button onclick="quickCreateCase()" style="background:var(--accent);color:#fff;border:none;border-radius:5px;padding:.35rem .7rem;font-size:.8rem;font-weight:600;cursor:pointer;white-space:nowrap;flex:1;">🚀 Fall anlegen</button>
-          </div>
-          <div id="quickCasePos" style="font-size:.7rem;color:var(--muted);">📍 Klick auf die Karte für Position</div>
-        </div>
+        <a class="primary" href="/generator" style="display:block">Übung erstellen</a>
+        <details class="item" id="quickCase" style="margin-top:8px">
+          <summary>Einzelnen Einsatz anlegen</summary>
+          <label class="field" style="margin-bottom:8px">Vorlage
+            <select id="quickCaseVorlage" onchange="quickCaseSuggest()"><option value="">Ohne Vorlage</option></select></label>
+          <input type="text" id="quickCaseTitle" placeholder="Schlagwort (z.B. Fahrradunfall)" aria-label="Schlagwort" style="margin-bottom:8px"/>
+          <textarea id="quickCaseMeldebild" placeholder="Meldebild" aria-label="Meldebild"></textarea>
+          <button type="button" class="quiet" id="quickCaseNext" onclick="quickCaseSuggest(true)" style="margin:4px 0 8px" hidden>Anderes Meldebild</button>
+          <input type="text" id="quickCasePatient" placeholder="Patientenname (optional)" aria-label="Patientenname" style="margin-bottom:8px"/>
+          <input type="text" id="quickCaseW3w" placeholder="///what3words (kommt vom Kartenklick)" aria-label="what3words" readonly style="margin-bottom:8px"/>
+          <button onclick="quickCreateCase()">Einsatz anlegen</button>
+          <div id="quickCasePos" class="tiny">Klick auf die Karte, um den Ort zu setzen.</div>
+        </details>
       </section>
 
       <section class="panel">
-        <h3>Schnellkoordination</h3>
         <div id="exerciseCasesList" class="list"></div>
       </section>
 
@@ -257,10 +249,7 @@
     </aside>
   </main>
 
-  <footer style="position:fixed;bottom:0;right:0;padding:4px 12px;z-index:900;">
-    <a href="/datenschutz" target="_blank"
-       style="font-size:.7rem;color:#667;text-decoration:none;opacity:.6;">Datenschutz</a>
-  </footer>
+
 
   <script src="/static/lib/leaflet.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"
@@ -271,6 +260,6 @@
   {% if initial_geodata %}
   <script>window.__INITIAL_GEODATA__ = {{ initial_geodata | tojson }};</script>
   {% endif %}
-  <script src="/static/app.js?v=7"></script>
+  <script src="/static/app.js?v=8"></script>
 </body>
-</html>
+</html>

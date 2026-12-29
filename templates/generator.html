@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Übung erstellen – OpMan</title>
+  <link rel="stylesheet" href="/static/lib/leaflet.css"/>
+  <link rel="stylesheet" href="/static/styles.css?v=11"/>
+  <style>
+    .layout{ grid-template-columns:330px minmax(0,1fr) 400px; }
+    fieldset{ border:0; padding:0; margin:0 0 20px; }
+    legend{ font-size:14px; font-weight:650; margin-bottom:8px; padding:0; }
+    .vorlagen{ max-height:270px; overflow:auto; border:1px solid var(--border); border-radius:8px; }
+    .vorlagen .check{ padding:7px 10px; }
+    .vorlagen .check + .check{ border-top:1px solid var(--border); }
+    .vorlagen .badge{ margin-left:auto; }
+    .link{ width:auto; background:none; border:0; padding:0; color:var(--accent); font-size:13px; }
+    .radius{ display:flex; align-items:center; gap:10px; }
+    .radius output{ min-width:62px; text-align:right; font-size:14px; font-variant-numeric:tabular-nums; }
+    .warn{ font-size:13px; line-height:1.45; color:var(--yellow); margin:0 0 12px; }
+    .leer{ color:var(--muted); font-size:14px; line-height:1.55; }
+    .nr{ flex:none; width:26px; height:26px; border-radius:50%; background:var(--accent); color:var(--accent-ink); font-size:13px; font-weight:700; display:flex; align-items:center; justify-content:center; }
+    .item input, .item textarea, .item select{ font-size:13px; padding:7px 9px; }
+    .item textarea{ min-height:58px; }
+    .item select{ width:82px; flex:none; }
+    .item .row button{ padding:7px 9px; font-size:13px; }
+    .item .fuss{ justify-content:flex-start; }
+    .pin{ width:30px; height:30px; border-radius:50%; background:var(--accent); color:var(--accent-ink); border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; }
+    .pin.zufall{ background:var(--yellow); }
+    .pin.start{ width:auto; border-radius:6px; background:#7d3cc9; color:#fff; font-size:11px; height:22px; }
+    .speichern{ position:sticky; bottom:-16px; margin:16px -16px -16px; padding:14px 16px; background:var(--panel); border-top:1px solid var(--border); }
+    @media (max-width:1200px){ .layout{ grid-template-columns:290px minmax(0,1fr) 340px; } }
+  </style>
+</head>
+<body>
+{% include '_nav.html' %}
+<main class="layout">
+  <aside class="sidebar left">
+    <h2>Übung erstellen</h2>
+    <fieldset>
+      <legend>Übungsgebiet</legend>
+      <p class="tiny" style="margin:0 0 10px">Zieh START an den gewünschten Ort oder klick auf die Karte.</p>
+      <label class="field" for="radius" style="margin-bottom:0">Umkreis</label>
+      <div class="radius"><input type="range" id="radius" min="200" max="5000" step="100" value="{{ radius }}"/><output id="radiusText" for="radius"></output></div>
+      <button type="button" class="link" id="btnStandort">Meinen Standort verwenden</button>
+    </fieldset>
+    <fieldset>
+      <legend>Einsätze</legend>
+      <label class="field">Anzahl<input type="number" id="anzahl" min="1" max="20" value="6"/></label>
+      <div class="row" style="margin-bottom:6px"><span class="mini">Mögliche Einsatzarten</span><button type="button" class="link" id="btnAlle">Alle abwählen</button></div>
+      <div class="vorlagen" id="vorlagen">
+        {% for v in vorlagen %}
+        <label class="check"><input type="checkbox" value="{{ v.key }}" checked/>{{ v.titel }}<span class="badge">{{ v.stichwort }}</span></label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <fieldset>
+      <label class="check"><input type="checkbox" id="namensfalle"/>Namensfalle in einem Einsatz</label>
+      <p class="tiny">Der alarmierte Name ist falsch und muss über Funk korrigiert werden.</p>
+    </fieldset>
+    <button class="primary" id="btnVorschlag" style="width:100%">Einsätze vorschlagen</button>
+  </aside>
+
+  <section class="mapwrap"><div id="map" aria-label="Karte des Übungsgebiets"></div></section>
+
+  <aside class="sidebar right">
+    <div class="row" style="margin-bottom:12px"><h2 style="margin:0">Vorschlag</h2><span class="mini" id="strecke"></span></div>
+    <p class="warn" id="hinweis" role="status" hidden></p>
+    <div id="liste" class="list"></div>
+    <div id="hinzu" class="row" style="margin-top:10px" hidden>
+      <select id="neuVorlage" aria-label="Einsatzart">{% for v in vorlagen %}<option value="{{ v.key }}">{{ v.titel }}</option>{% endfor %}</select>
+      <button id="btnHinzu">Hinzufügen</button>
+    </div>
+    <div class="speichern" id="speichern" hidden>
+      <label class="check" style="margin-bottom:10px"><input type="checkbox" id="alteAus" checked/>Bisherige Fälle für diese Übung ausblenden</label>
+      <button class="primary" id="btnSpeichern" style="width:100%"></button>
+    </div>
+  </aside>
+</main>
+<script src="/static/lib/leaflet.js"></script>
+<script>
+const START = {{ start | tojson }};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let faelle = [], pois = [], marker = [], poiLayer = L.layerGroup(), route = null;
+
+/* ── Karte ── */
+const map = L.map('map').setView([START.lat, START.lng], 15);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+poiLayer.addTo(map);
+const icon = (text, cls = '') => L.divIcon({ className: '', html: `<div class="pin ${cls}">${text}</div>`,
+  iconSize: cls === 'start' ? [50, 22] : [30, 30], iconAnchor: cls === 'start' ? [25, 11] : [15, 15] });
+const kreis = L.circle([START.lat, START.lng], { radius: +$('radius').value, color: '#2f6fd6', weight: 2, fillOpacity: .06, interactive: false }).addTo(map);
+const start = L.marker([START.lat, START.lng], { draggable: true, icon: icon('START', 'start'), zIndexOffset: 1000, title: 'Startpunkt' }).addTo(map);
+start.on('drag', () => kreis.setLatLng(start.getLatLng())).on('dragend', gebietGeaendert);
+map.on('click', e => {
+  if (faelle.length) return;           // mit Vorschlag nur noch per Ziehen, sonst verrutscht der Start aus Versehen
+  start.setLatLng(e.latlng); kreis.setLatLng(e.latlng);
+});
+function zeigeRadius(anpassen) {
+  const r = +$('radius').value;
+  kreis.setRadius(r);
+  $('radiusText').textContent = r < 1000 ? r + ' m' : (r / 1000).toLocaleString('de-DE') + ' km';
+  if (anpassen) map.fitBounds(kreis.getBounds());
+}
+$('radius').oninput = () => zeigeRadius(true);
+$('radius').onchange = gebietGeaendert;
+zeigeRadius(true);
+function gebietGeaendert() {
+  zeichne();
+  if (faelle.length) hinweis('Das Übungsgebiet hat sich geändert. Für neue Orte noch einmal vorschlagen lassen.');
+}
+$('btnStandort').onclick = () => {
+  if (!navigator.geolocation) return hinweis('Dieser Browser gibt keinen Standort frei.');
+  navigator.geolocation.getCurrentPosition(p => {
+    start.setLatLng([p.coords.latitude, p.coords.longitude]); kreis.setLatLng(start.getLatLng());
+    zeigeRadius(true); gebietGeaendert();
+  }, () => hinweis('Der Standort ist nicht verfügbar. Bitte START auf der Karte setzen.'));
+};
+
+/* ── Hilfen ── */
+function hinweis(t) { $('hinweis').textContent = t || ''; $('hinweis').hidden = !t; }
+const dist = (a, b) => map.distance([a.lat, a.lng], [b.lat, b.lng]);
+const gebiet = () => { const p = start.getLatLng().wrap(); return { lat: p.lat, lng: p.lng, radius: +$('radius').value }; };
+async function post(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || 'Der Server hat mit Fehler ' + r.status + ' geantwortet.');
+  return d;
+}
+async function mitButton(btn, text, fn) {
+  const alt = btn.textContent; btn.disabled = true; btn.textContent = text;
+  try { await fn(); } catch (e) { hinweis(e.message); } finally { btn.disabled = false; btn.textContent = alt; }
+}
+function setzePois(liste) {
+  pois = liste; poiLayer.clearLayers();
+  pois.forEach(p => L.circleMarker([p.lat, p.lng], { radius: 4, color: '#2f6fd6', weight: 1, fillOpacity: .5 }).bindTooltip(esc(p.name)).addTo(poiLayer));
+}
+const gewaehlt = () => [...$('vorlagen').querySelectorAll('input:checked')].map(c => c.value);
+$('btnAlle').onclick = () => {
+  const an = gewaehlt().length === 0;
+  $('vorlagen').querySelectorAll('input').forEach(c => c.checked = an); vorlagenText();
+};
+const vorlagenText = () => { $('btnAlle').textContent = gewaehlt().length ? 'Alle abwählen' : 'Alle auswählen'; };
+$('vorlagen').onchange = vorlagenText;
+
+/* ── Vorschlag holen ── */
+$('btnVorschlag').onclick = e => mitButton(e.target, 'Suche passende Orte …', async () => {
+  if (!gewaehlt().length) throw new Error('Bitte mindestens eine Einsatzart auswählen.');
+  const d = await post('/api/generator/vorschlag', { ...gebiet(), anzahl: +$('anzahl').value, vorlagen: gewaehlt(), namensfalle: $('namensfalle').checked });
+  faelle = d.faelle; setzePois(d.pois); zeichne();
+  const ohne = faelle.filter(f => f.ort_quelle === 'zufall').length;
+  hinweis([d.hinweis, ohne && `${ohne} ${ohne === 1 ? 'Einsatz liegt' : 'Einsätze liegen'} an einem zufälligen Punkt (gelb). Bitte an eine zugängliche Stelle ziehen.`].filter(Boolean).join(' '));
+});
+$('btnHinzu').onclick = e => mitButton(e.target, 'Suche …', async () => {
+  if (faelle.length >= 20) throw new Error('Mehr als 20 Einsätze pro Übung sind nicht vorgesehen.');
+  const d = await post('/api/generator/vorschlag', { ...gebiet(), anzahl: 1, vorlagen: [$('neuVorlage').value], belegt: faelle.map(f => [f.lat, f.lng]) });
+  faelle.push(d.faelle[0]); hinweis(d.hinweis); setzePois(d.pois); zeichne();
+});
+async function neuerPatient(i) {
+  const f = faelle[i];
+  const d = await post('/api/generator/vorschlag', { ...gebiet(), anzahl: 1, vorlagen: [f.vorlage] });
+  const { lat, lng, ort_name, ort_quelle } = f;
+  faelle[i] = { ...d.faelle[0], lat, lng, ort_name, ort_quelle };
+}
+function andererOrt(i) {
+  const f = faelle[i];
+  const frei = pois.filter(p => faelle.every(g => dist(p, g) > 40));
+  const passend = frei.filter(p => f.orte.includes(p.art));
+  const wahl = passend.length ? passend : frei;
+  if (!wahl.length) return hinweis('Kein weiterer Ort im Umkreis. Du kannst den Einsatz auf der Karte ziehen.');
+  const p = wahl[Math.floor(Math.random() * wahl.length)];
+  Object.assign(f, { lat: p.lat, lng: p.lng, ort_name: p.name, ort_quelle: 'poi' });
+}
+function verschoben(i, ll) {
+  const f = faelle[i]; ll = ll.wrap();
+  Object.assign(f, { lat: +ll.lat.toFixed(6), lng: +ll.lng.toFixed(6), ort_quelle: 'manuell' });
+  const nah = pois.map(p => [dist(p, f), p]).filter(([d]) => d < 30).sort((a, b) => a[0] - b[0])[0];
+  f.ort_name = nah ? nah[1].name : '';
+}
+
+/* ── Anzeige ── */
+function zeichne() {
+  marker.forEach(m => m.remove());
+  marker = faelle.map((f, i) => L.marker([f.lat, f.lng], { draggable: true, icon: icon(i + 1, f.ort_quelle), title: f.titel })
+    .bindTooltip(esc(f.titel) + (f.ort_name ? '<br>' + esc(f.ort_name) : ''), { offset: [14, 0] })
+    .on('dragend', e => { verschoben(i, e.target.getLatLng()); zeichne(); })
+    .on('click', () => $('fall' + i)?.scrollIntoView({ block: 'center' })).addTo(map));
+  route?.remove(); route = null;
+  const leer = !faelle.length;
+  $('hinzu').hidden = $('speichern').hidden = leer;
+  $('strecke').textContent = '';
+  if (leer) {
+    $('liste').innerHTML = '<p class="leer">Noch keine Einsätze. Leg links Gebiet und Anzahl fest und lass dir Einsätze vorschlagen. Orte und Texte kannst du danach anpassen.</p>';
+    return;
+  }
+  const p = start.getLatLng(), weg = [{ lat: p.lat, lng: p.lng }, ...faelle];
+  route = L.polyline(weg.map(x => [x.lat, x.lng]), { color: '#2f6fd6', weight: 2, dashArray: '5 6', opacity: .7, interactive: false }).addTo(map);
+  const m = weg.slice(1).reduce((s, x, i) => s + dist(weg[i], x), 0);
+  $('strecke').textContent = `ca. ${(m / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} km Luftlinie`;
+  $('btnSpeichern').textContent = faelle.length === 1 ? '1 Einsatz übernehmen' : `${faelle.length} Einsätze übernehmen`;
+  $('liste').innerHTML = faelle.map((f, i) => `
+    <article class="item" id="fall${i}" data-i="${i}">
+      <div class="row"><span class="nr">${i + 1}</span><input data-f="schlagwort" value="${esc(f.schlagwort)}" maxlength="200" aria-label="Schlagwort"/>
+        <select data-f="stichwort" aria-label="Stichwort">${['RD 1', 'RD 2'].map(s => `<option ${s === f.stichwort ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+      <textarea data-f="meldebild" aria-label="Meldebild">${esc(f.meldebild)}</textarea>
+      <div class="row"><input data-f="ort_name" value="${esc(f.ort_name)}" maxlength="160" placeholder="Ort beschreiben" aria-label="Ort"/><button data-a="ort">Anderer Ort</button></div>
+      <div class="mini">${esc(f.patient)}, ${f.alter} J.${f.patient_alarm ? ` (alarmiert als ${esc(f.patient_alarm)})` : ''} · PZC ${esc(f.pzc_soll || '–')}</div>
+      <div class="row fuss"><button class="quiet" data-a="meldebild">Anderes Meldebild</button><button class="quiet" data-a="patient">Neuer Patient</button><button class="quiet danger" data-a="weg" style="margin-left:auto">Entfernen</button></div>
+    </article>`).join('');
+}
+$('liste').oninput = e => {
+  const feld = e.target.dataset.f;
+  if (feld) faelle[+e.target.closest('[data-i]').dataset.i][feld] = e.target.value;
+};
+$('liste').onclick = async e => {
+  const a = e.target.dataset.a; if (!a) return;
+  const i = +e.target.closest('[data-i]').dataset.i, f = faelle[i];
+  if (a === 'meldebild') f.meldebild = f.meldebilder[(f.meldebilder.indexOf(f.meldebild) + 1) % f.meldebilder.length];
+  if (a === 'ort') andererOrt(i);
+  if (a === 'weg') faelle.splice(i, 1);
+  if (a === 'patient') { try { await neuerPatient(i); } catch (err) { return hinweis(err.message); } }
+  zeichne();
+};
+
+/* ── Übernehmen ── */
+$('btnSpeichern').onclick = e => mitButton(e.target, 'Wird gespeichert …', async () => {
+  const d = await post('/api/generator/uebernehmen', { ...gebiet(), faelle, alte_ausblenden: $('alteAus').checked });
+  faelle = [];
+  if (!d.w3w_ok) alert('Die Einsätze sind gespeichert. what3words war nicht erreichbar, deshalb bekommen die Trupps einen Kartenlink statt einer w3w-Adresse.');
+  location.href = '/';
+});
+window.addEventListener('beforeunload', e => { if (faelle.length) e.preventDefault(); });
+zeichne();
+</script>
+</body>
+</html>

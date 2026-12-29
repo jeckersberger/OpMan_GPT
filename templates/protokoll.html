@@ -3,20 +3,20 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Funkprotokoll – BRK Übung Feucht</title>
+  <title>Funkprotokoll – {{ org_name }}</title>
   <style>
     :root {
-      --bg:      #0b1220;
-      --panel:   #111b2e;
-      --panel2:  #162035;
-      --text:    #e7eefc;
-      --accent:  #4ea1ff;
+      --bg:      #0e1319;
+      --panel:   #171e27;
+      --panel2:  #1f2833;
+      --text:    #e8ecf2;
+      --accent:  #5b9dff;
       --green:   #3ddc84;
       --yellow:  #f5c842;
-      --red:     #ff4f4f;
+      --red:     #ff6b6b;
       --orange:  #ff9f43;
-      --muted:   #a6b3d1;
-      --border:  #223152;
+      --muted:   #9ba8b8;
+      --border:  #2b3542;
     }
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
@@ -427,7 +427,7 @@
 <div class="topbar">
   <a class="back no-print" href="/">← Einsatzleiter</a>
   <a class="back no-print" href="/evt" style="text-decoration:none;">📱 EVT Mobile</a>
-  <h1>BRK Funkübung Feucht – Übungsprotokoll</h1>
+  <h1>{{ org_name }} – Übungsprotokoll</h1>
   <span class="clock" id="clock"></span>
   <button class="btn btn-ghost no-print" onclick="refreshAll()">⟳</button>
   <button class="btn btn-ghost no-print" onclick="window.print()">🖨 Drucken</button>
@@ -571,18 +571,18 @@
   <div class="log-form no-print">
     <div>
       <label class="form-label">Von</label>
-      <input id="logSender" type="text" placeholder="Äskulap Feucht / EVT X" list="sList"/>
+      <input id="logSender" type="text" placeholder="{{ leitstelle }} / EVT X" list="sList"/>
       <datalist id="sList">
-        <option value="Äskulap Feucht"/>
+        <option value="{{ leitstelle }}"/>
         <option value="EVT 1"/><option value="EVT 2"/><option value="EVT 3"/>
         <option value="EVT 4"/><option value="EVT 5"/><option value="EVT 6"/>
       </datalist>
     </div>
     <div>
       <label class="form-label">An</label>
-      <input id="logReceiver" type="text" placeholder="Äskulap Feucht / EVT X" list="rList"/>
+      <input id="logReceiver" type="text" placeholder="{{ leitstelle }} / EVT X" list="rList"/>
       <datalist id="rList">
-        <option value="Äskulap Feucht"/>
+        <option value="{{ leitstelle }}"/>
         <option value="EVT 1"/><option value="EVT 2"/><option value="EVT 3"/>
         <option value="EVT 4"/><option value="EVT 5"/><option value="EVT 6"/>
       </datalist>
@@ -678,15 +678,7 @@ async function refreshCasesMeta() {
   } catch (_) {}
 }
 
-// Alarmtexte (aus Spickzettel – werden laut vorgelesen)
-const ALARM_TEXTS = {
-  P1: 'Äskulap Feucht an EVT __: Einsatz P1. Schlagwort VU – RD. Polizei auf Anfahrt. Adresse ///erstes.arbeitswelt.spülmittel. Patient: Lennart Voigt, 27 Jahre. Ende.',
-  P2: 'Äskulap Feucht an EVT __: Einsatz P2. Schlagwort Sturz – RD. Adresse ///vorweisen.kanone.möchte. Patient: Lisa Schneider, 19 Jahre. Ende.',
-  P3: 'Äskulap Feucht an EVT __: Einsatz P3. Schlagwort Atemnot – RD. Adresse ///geiger.kerzen.besonders. Patient: Hakan Yilmaz, 62 Jahre. Ende.',
-  P4: 'Äskulap Feucht an EVT __: Einsatz P4. Schlagwort VU – nur RD. Adresse ///zumal.genügt.hellbraun. Patient: Kevin Schäfer, 31 Jahre. Ende.',
-  P5: 'Äskulap Feucht an EVT __: Einsatz P5. Schlagwort Schlaganfall – RD. Adresse ///familienname.haltung.aufdeckung. Patient: Jürgen Krämer, 72 Jahre. Ende.',
-  P6: 'Äskulap Feucht an EVT __: Einsatz P6. Schlagwort Brustschmerz – RD. Adresse ///obernum.kranz.wählen. Patient: Sabine Lutz, 56 Jahre. Ende.',
-};
+const LEITSTELLE = {{ leitstelle | tojson }};
 
 const VORLAGEN = {
   s5:     { msg:'S5, kommen.', fms:'5' },
@@ -748,7 +740,7 @@ function evtList() {
 }
 
 function updateDatalistOptions() {
-  const opts = ['<option value="Äskulap Feucht"/>',
+  const opts = [`<option value="${esc(LEITSTELLE)}"/>`,
     ...evtList().map(v => `<option value="${v}"/>`)].join('');
   const sList = document.getElementById('sList');
   const rList = document.getElementById('rList');
@@ -857,9 +849,11 @@ async function alarmCase(pid) {
 
   // Log-Eintrag
   const _m = CASES_META[pid]||{};
-  const _fallback = `Äskulap Feucht an EVT __: Einsatz ${pid}. Schlagwort ${_m.schlagwort||'–'}. Adresse ${_m.w3w_alarm||_m.w3w||'–'}. Patient: ${_m.patient||'–'}, ${_m.alter||'–'} Jahre. Ende.`;
-  const alarmTxt = (ALARM_TEXTS[pid]||_fallback)
-    .replace('EVT __', evt||'EVT __');
+  // Alarmtext zum Vorlesen. Bei einer Namens- oder Adressfalle steht hier bewusst die falsche Angabe.
+  const _ort = _m.w3w_alarm || [_m.ort_name, _m.w3w].filter(Boolean).join(', ') || '–';
+  const alarmTxt = `${LEITSTELLE} an ${evt||'EVT __'}: Einsatz ${pid}. `
+    + `${_m.stichwort ? _m.stichwort + ', ' : ''}${_m.schlagwort||'–'}. ${_m.meldebild ? _m.meldebild + ' ' : ''}`
+    + `Einsatzort: ${_ort}. Patient: ${_m.patient_alarm||_m.patient||'–'}, ${_m.alter||'–'} Jahre. Ende.`;
   await fetch('/api/radiolog',{
     method:'POST', headers:{'Content-Type':'application/json'},
     body:JSON.stringify({
@@ -935,11 +929,12 @@ function buildCaseCard(pid) {
       </span>
       ${meta.patient_alarm?`<span style="grid-column:1/-1;font-size:.7rem;color:var(--yellow);">⚠ Alarmname: ${esc(meta.patient_alarm)}</span>`:''}
     </div>
+    ${meta.meldebild?`<div style="font-size:.8rem;line-height:1.4;">${esc(meta.meldebild)}${meta.ort_name?`<br>Ort: ${esc(meta.ort_name)}`:''}</div>`:''}
     ${meta.besonderheit?`<div class="hint-box">⚠ ${esc(meta.besonderheit)}</div>`:''}
     ${meta.hinweis?`<div class="hint-box" style="border-color:var(--accent);background:rgba(52,152,219,.08);">📋 ${esc(meta.hinweis)}</div>`:''}
     <div class="soll-row">
       <span class="soll-chip">PZC: ${esc(meta.pzc_soll||'–')}</span>
-      ${meta.abcd_soll?`<span class="soll-chip">ABCD: ${meta.abcd_soll.A}-${meta.abcd_soll.B}-${meta.abcd_soll.C}-${meta.abcd_soll.D}</span>`:''}
+      ${meta.abcd_soll?.A?`<span class="soll-chip">ABCD: ${meta.abcd_soll.A}-${meta.abcd_soll.B}-${meta.abcd_soll.C}-${meta.abcd_soll.D}</span>`:''}
     </div>
     <hr class="divider" style="margin:0;">
     <div>

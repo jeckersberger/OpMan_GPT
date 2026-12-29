@@ -1,4 +1,4 @@
-// Service Worker für EVT Mobile – BRK Feucht
+// Service Worker für EVT Mobile
 // Empfängt Web-Push-Nachrichten und zeigt System-Benachrichtigungen
 
 self.addEventListener('install', () => self.skipWaiting());

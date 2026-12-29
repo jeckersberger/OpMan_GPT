@@ -1,0 +1,170 @@
+"""Start: python -m unittest discover tests  (kein Internet nötig, eigene Datenbank)"""
+import os
+import random
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+os.environ.update(SITE_USER="test", SITE_PASS="test", SECRET_KEY="test")
+
+import app as app_modul  # noqa: E402
+import fallgenerator as fg  # noqa: E402
+
+START = (49.3783, 11.2043)
+
+
+def osm(*punkte):
+    return {"elements": [{"type": "node", "lat": la, "lon": ln, "tags": tags} for la, ln, tags in punkte]}
+
+
+class Logik(unittest.TestCase):
+    def test_pzc_mit_alter(self):
+        # Die Sollwerte stammen aus den ursprünglichen Übungsunterlagen (P1, P3, P6)
+        self.assertEqual(fg.pzc_soll("211", 27, "1"), "211271")
+        self.assertEqual(fg.pzc_soll("312", 62, "1-3"), "312621,312622,312623")
+        self.assertEqual(fg.pzc_soll("331", 56, "2/3"), "331562,331563")
+        self.assertIsNone(fg.pzc_soll(None, 40, "2"))
+        self.assertIsNone(fg.pzc_soll("331", 40, None))
+
+    def test_alle_vorlagen_sind_vollstaendig(self):
+        arten = {a for a, _ in fg._ORTSARTEN.values()}
+        for key, v in fg.VORLAGEN.items():
+            for seed in range(20):
+                e = fg.entwurf(key, random.Random(seed))
+                texte = " ".join(e["meldebilder"] + [s["instruction"] for s in e["verlauf"]])
+                self.assertNotIn("{", texte, key)
+                self.assertGreaterEqual(len(set(e["meldebilder"])), 3, key)
+                self.assertTrue(v["alter"][0] <= e["alter"] <= v["alter"][1], key)
+                self.assertIn("Mann" if e["geschlecht"] == "m" else "Frau", texte, key)
+            self.assertEqual(set(v["abcde"]), set("ABCDE"), key)
+            self.assertEqual(set(v["sampler"]), set("SAMPLER"), key)
+            self.assertLessEqual(set(v["orte"]), arten, key)
+            if v.get("sk") == "1":
+                self.assertEqual(set(v["abcd_soll"]), set("ABCD"), key)
+
+    def test_pois_filtern(self):
+        la, ln = START
+        pois = fg.pois_aus_overpass(osm(
+            (la + .001, ln, {"leisure": "playground", "name": "Spielplatz Mitte"}),
+            (la + .001, ln, {"leisure": "playground", "access": "private"}),
+            (la + .05, ln, {"amenity": "bench"}),
+            (la, ln + .001, {"highway": "bus_stop", "name": "Bahnhof"}),
+        ), la, ln, 500)
+        self.assertEqual([p["name"] for p in pois], ["Spielplatz Mitte", "Bushaltestelle Bahnhof"])
+
+    def test_verteilung_ohne_und_mit_pois(self):
+        la, ln = START
+        ohne = fg.erzeuge_entwuerfe(8, [], [], la, ln, 800, rng=random.Random(1))
+        self.assertEqual(len({f["vorlage"] for f in ohne}), 8)
+        for f in ohne:
+            self.assertEqual(f["ort_quelle"], "zufall")
+            self.assertLessEqual(fg.distanz_m(START, (f["lat"], f["lng"])), 805)
+        pois = [{"lat": la + .002, "lng": ln, "art": "sport", "name": "Sportplatz"},
+                {"lat": la - .002, "lng": ln, "art": "laden", "name": "Supermarkt"}]
+        f = fg.erzeuge_entwuerfe(1, ["hitze"], pois, la, ln, 800, rng=random.Random(1))[0]
+        self.assertEqual(f["ort_name"], "Sportplatz")
+
+
+class Routen(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Eigener App-Ordner, damit die echte Datenbank unberührt bleibt
+        cls.tmp = tempfile.mkdtemp()
+        for name in ("templates", "static"):
+            shutil.copytree(os.path.join(ROOT, name), os.path.join(cls.tmp, name))
+        cls.patches = [mock.patch.object(app_modul, "__file__", os.path.join(cls.tmp, "app.py")),
+                       mock.patch.object(app_modul, "W3W_CACHE_FILE", os.path.join(cls.tmp, "instance", "w3w.json")),
+                       mock.patch.object(app_modul, "Flask", lambda *a, **k: _flask(cls.tmp, *a, **k)),
+                       mock.patch.object(app_modul, "reverse_w3w", lambda la, ln: None),
+                       mock.patch.object(app_modul, "resolve_w3w", lambda w: (None, None)),
+                       mock.patch.object(fg, "lade_pois", side_effect=RuntimeError("offline"))]
+        for p in cls.patches:
+            p.start()
+        cls.app = app_modul.create_app()
+        cls.c = cls.app.test_client()
+        cls.c.post("/api/site-login", json={"user": "test", "pass": "test"})
+        cls.c.post("/api/auth/verify-pin", json={"pin": "1234"})
+
+    @classmethod
+    def tearDownClass(cls):
+        for p in cls.patches:
+            p.stop()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def gebiet(self, **k):
+        return {"lat": 48.1, "lng": 11.5, "radius": 600, **k}
+
+    def test_datenbank_ist_isoliert(self):
+        with self.app.app_context():
+            self.assertIn(self.cls_tmp(), str(app_modul.db.engine.url))
+
+    def cls_tmp(self):
+        return type(self).tmp
+
+    def test_ablauf_vorschlag_bis_alarm(self):
+        r = self.c.post("/api/generator/vorschlag", json=self.gebiet(anzahl=3, namensfalle=True))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json["hinweis"], "offline")
+        faelle = r.json["faelle"]
+        self.assertEqual(sum(bool(f["patient_alarm"]) for f in faelle), 1)
+        faelle[0]["meldebild"] = "Eigenes Meldebild"
+        r = self.c.post("/api/generator/uebernehmen", json=self.gebiet(faelle=faelle))
+        self.assertEqual(r.status_code, 201)
+        ids = r.json["ids"]
+
+        geo = self.c.get("/api/exercise/geodata").json
+        self.assertEqual(set(geo["cases"]), set(ids))       # alte Fälle sind ausgeblendet
+        self.assertEqual(geo["startpunkt"]["lat"], 48.1)
+        self.assertEqual(geo["cases"][ids[0]]["meldebild"], "Eigenes Meldebild")
+        self.assertIn(ids[0], self.c.get("/api/simulation/status").json)
+        self.assertTrue(self.c.get(f"/api/cases/{ids[0]}/progress").json)
+
+        # Position verschieben, danach im Formular speichern: Position bleibt
+        r = self.c.patch(f"/api/cases/{ids[0]}/position", json={"lat": 48.105, "lng": 11.51})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(b'name="lat" value="48.105"', self.c.get(f"/cases/{ids[0]}/edit").data)
+        self.assertEqual(self.c.patch(f"/api/cases/{ids[0]}/position", json={"lat": "nan", "lng": 1}).status_code, 400)
+
+        # Alarmieren: Meldebild kommt beim Trupp an
+        t = self.c.post("/api/teams", json={"name": "EVT 1"}).json
+        m = self.c.post("/api/missions", json={"title": f"{ids[0]}: {faelle[0]['schlagwort']}"}).json
+        self.assertIn(self.c.post("/api/assignments", json={"team_id": t["id"], "mission_id": m["id"]}).status_code, (200, 201))
+        self.assertEqual(self.c.get(f"/api/evt-status/{t['name']}").json["case_meta"]["meldebild"], "Eigenes Meldebild")
+
+    def test_spontanfall_aus_vorlage(self):
+        r = self.c.post("/api/cases/spontan", json={"vorlage": "brustschmerz", "alter": 60, "geschlecht": "w",
+                                                    "meldebild": "Frau, ca. 60 J.", "lat": 48.1, "lng": 11.5})
+        self.assertEqual(r.status_code, 201)
+        meta = self.c.get("/api/cases/all").json[r.json["id"]]
+        self.assertEqual((meta["pzc_soll"], meta["geschlecht"], meta["meldebild"]), ("331602", "w", "Frau, ca. 60 J."))
+
+    def test_ungueltige_eingaben(self):
+        for body in (self.gebiet(anzahl=0), self.gebiet(radius=99999), {"lat": "x", "lng": 1}, self.gebiet(anzahl="abc")):
+            self.assertEqual(self.c.post("/api/generator/vorschlag", json=body).status_code, 400, body)
+        self.assertEqual(self.c.post("/api/generator/uebernehmen", json=self.gebiet(faelle=[])).status_code, 400)
+
+    def test_einstellungen_und_seiten(self):
+        form = {"org_name": "Bereitschaft <Test>", "leitstelle": "Florian Test", "verantwortlich": "KV Test", "rmi_krampfanfall": "999"}
+        self.assertEqual(self.c.post("/einstellungen", data=form).status_code, 302)
+        v = {x["key"]: x for x in self.c.get("/api/generator/vorlagen").json}
+        self.assertEqual((v["krampfanfall"]["rmi"], v["brustschmerz"]["rmi"]), ("999", "331"))
+        for url in ("/", "/generator", "/cases", "/cases/new", "/einstellungen", "/protokoll", "/auswertung", "/evt",
+                    "/beobachter", "/patientenkarten", "/datenschutz", "/api/meldezettel", "/api/meldezettel/P1",
+                    "/api/radiolog/export/pdf", "/api/cases/export", "/api/exercise/template/export"):
+            r = self.c.get(url)
+            self.assertEqual(r.status_code, 200, url)
+            self.assertNotIn(b"Bereitschaft Feucht", r.data, url)
+
+
+def _flask(tmp, *a, **k):
+    from flask import Flask
+    k.update(root_path=tmp, instance_path=os.path.join(tmp, "instance"))
+    return Flask(*a, **k)
+
+
+if __name__ == "__main__":
+    unittest.main()

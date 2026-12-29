@@ -1,0 +1,18 @@
+<header class="topbar">
+  <div class="brand">OpMan<small title="{{ org_name }}">{{ org_name }}</small></div>
+  <nav class="mainnav" aria-label="Hauptnavigation">
+    {% for url, titel in [('/', 'Leitstelle'), ('/generator', 'Übung erstellen'), ('/cases', 'Fälle'), ('/protokoll', 'Funkprotokoll'), ('/auswertung', 'Auswertung')] %}
+    <a href="{{ url }}"{% if request.path == url or (url == '/cases' and request.path.startswith('/cases')) %} class="here" aria-current="page"{% endif %}>{{ titel }}</a>
+    {% endfor %}
+  </nav>
+  <div class="topnav">{{ nav_rechts | default('') }}</div>
+</header>
+<script>
+/* Aufklappmenüs schließen bei Klick daneben, auf einen Eintrag oder Escape */
+document.addEventListener('click', e => document.querySelectorAll('details.menu[open]').forEach(d => {
+  if (!d.contains(e.target) || e.target.closest('.menu-list')) d.open = false;
+}));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') document.querySelectorAll('details.menu[open]').forEach(d => d.open = false);
+});
+</script>

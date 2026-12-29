@@ -184,7 +184,7 @@
 <div class="page">
 
   <div class="card-header">
-    <div class="card-header-left">BRK Funkübung Feucht</div>
+    <div class="card-header-left">{{ org_name }}</div>
     <div class="card-header-center">
       <div class="card-title">Patientenkarte {{ cd.id }}</div>
     </div>
@@ -300,7 +300,7 @@
     In einem echten Notfall: 112
   </div>
   <div class="card-footer" style="width:100%;position:absolute;bottom:12mm;left:14mm;right:14mm;">
-    <span>BRK Funkübung Feucht - Patientensteckkarten</span>
+    <span>{{ org_name }} - Patientensteckkarten</span>
     <span>Seite {{ loop.index * 2 }}</span>
   </div>
 </div>

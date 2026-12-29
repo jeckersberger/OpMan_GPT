@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Einstellungen – OpMan</title>
+  <link rel="stylesheet" href="/static/styles.css?v=11"/>
+  <style>
+    main{ flex:1; overflow:auto; }
+    form{ max-width:720px; margin:0 auto; padding:28px 20px 60px; }
+    h1{ font-size:22px; margin:0 0 20px; } h2{ font-size:17px; margin:32px 0 6px; }
+    p{ font-size:14px; line-height:1.5; color:var(--muted); margin:0 0 14px; }
+    table{ width:100%; border-collapse:collapse; font-size:14px; }
+    th{ text-align:left; color:var(--muted); font-weight:500; }
+    th,td{ padding:7px 8px 7px 0; border-bottom:1px solid var(--border); }
+    td input{ width:90px; font-variant-numeric:tabular-nums; }
+    .ok{ color:var(--green); }
+  </style>
+</head>
+<body>
+{% include '_nav.html' %}
+<main>
+<form method="post" action="/einstellungen">
+  <h1>Einstellungen</h1>
+  {% if gespeichert %}<p class="ok" role="status">Gespeichert.</p>{% endif %}
+  <label class="field">Name der Bereitschaft
+    <input name="org_name" value="{{ cfg.org_name }}" maxlength="120" required/></label>
+  <label class="field">Funkrufname der Führungsstelle
+    <input name="leitstelle" value="{{ cfg.leitstelle }}" maxlength="60" required/></label>
+  <p>Steht im Funkprotokoll, auf Patientenkarten und in den Alarmtexten. Startpunkt und Umkreis legst du unter <a href="/generator" style="color:var(--accent)">Übung erstellen</a> fest.</p>
+  <label class="field">Träger für die Datenschutzerklärung (z.B. Kreisverband)
+    <textarea name="verantwortlich">{{ cfg.verantwortlich or '' }}</textarea></label>
+
+  <h2>RMI-Codes der Vorlagen</h2>
+  <p>Aus RMI, Alter und Sichtungskategorie entsteht der PZC-Sollwert. Bitte mit der Liste eures Rettungsdienstbereichs abgleichen. Vorlagen ohne Code bekommen keinen PZC-Sollwert.</p>
+  <table>
+    <thead><tr><th>Vorlage</th><th>SK</th><th>RMI</th></tr></thead>
+    <tbody>
+    {% for v in vorlagen if not v.kein_transport %}
+      <tr><td>{{ v.titel }}</td><td>{{ v.sk }}</td>
+        <td><input name="rmi_{{ v.key }}" value="{{ v.rmi }}" inputmode="numeric" pattern="[0-9]{3}" maxlength="3" title="Drei Ziffern" aria-label="RMI für {{ v.titel }}"/></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <button class="primary" style="width:auto;margin-top:22px;">Speichern</button>
+</form>
+</main>
+</body>
+</html>

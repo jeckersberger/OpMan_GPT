@@ -1,3 +1,5 @@
+{% set start_link = ('https://what3words.com/' ~ startpunkt.w3w) if startpunkt.w3w else ('https://www.google.com/maps/dir/?api=1&destination=' ~ startpunkt.lat ~ ',' ~ startpunkt.lng) %}
+{% set start_text = ('///' ~ startpunkt.w3w) if startpunkt.w3w else 'Startpunkt auf der Karte' %}
 <!DOCTYPE html>
 <html lang="de">
 <head>
@@ -7,20 +9,20 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
   <meta name="theme-color" content="#0b1220"/>
   <link rel="manifest" href="/static/manifest.json"/>
-  <title>EVT Mobile – BRK Feucht</title>
+  <title>EVT Mobile – {{ org_name }}</title>
   <style>
     :root {
-      --bg:     #0b1220;
-      --panel:  #111b2e;
-      --panel2: #162035;
-      --text:   #e7eefc;
-      --accent: #4ea1ff;
+      --bg:     #0e1319;
+      --panel:  #171e27;
+      --panel2: #1f2833;
+      --text:   #e8ecf2;
+      --accent: #5b9dff;
       --green:  #3ddc84;
       --yellow: #f5c842;
-      --red:    #ff4f4f;
+      --red:    #ff6b6b;
       --orange: #ff9f43;
-      --muted:  #a6b3d1;
-      --border: #223152;
+      --muted:  #9ba8b8;
+      --border: #2b3542;
     }
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { height: 100%; -webkit-text-size-adjust: 100%; }
@@ -412,9 +414,9 @@
     </div>
     <div style="margin-bottom:1.2rem;padding:.6rem .8rem;background:rgba(0,0,0,.35);border-radius:8px;border:1px solid rgba(245,200,66,0.3);">
       <div style="font-size:.7rem;color:#a6b3d1;margin-bottom:.3rem;">Startpunkt (teste den Link!):</div>
-      <a id="testAlarmW3w" href="https://what3words.com/{{ startpunkt_w3w }}" target="_blank"
+      <a id="testAlarmW3w" href="{{ start_link }}" target="_blank"
          style="color:#4ea1ff;font-size:.95rem;font-weight:600;text-decoration:none;">
-        📍 ///{{ startpunkt_w3w }}
+        📍 {{ start_text }}
       </a>
     </div>
     <button class="alarm-dismiss" id="testAlarmDismiss" style="background:#f5c842;color:#000;">✓ Quittieren</button>
@@ -431,9 +433,9 @@
     </div>
     <div style="margin-bottom:.8rem;padding:.6rem .8rem;background:rgba(0,0,0,.35);border-radius:8px;border:1px solid rgba(192,132,252,0.3);">
       <div style="font-size:.7rem;color:#a6b3d1;margin-bottom:.3rem;">Startpunkt:</div>
-      <a href="https://what3words.com/{{ startpunkt_w3w }}" target="_blank"
+      <a href="{{ start_link }}" target="_blank"
          style="color:#4ea1ff;font-size:.95rem;font-weight:600;text-decoration:none;">
-        📍 ///{{ startpunkt_w3w }}
+        📍 {{ start_text }}
       </a>
     </div>
     <div style="margin-bottom:1.2rem;padding:.8rem 1rem;background:rgba(0,0,0,.4);border-radius:8px;border:1px solid rgba(192,132,252,0.3);text-align:center;">
@@ -815,6 +817,12 @@ function _showNotification(title, body) {
 // ── Alarm ────────────────────────────────────────────────────
 let _alarmDoc = null;
 
+// Ohne w3w-Adresse führt ein Kartenlink zum Einsatzort
+function kartenLink(m) {
+  if (m.lat == null || m.lng == null) return '';
+  return `<div>📍 <a href="https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=${Number(m.lat)},${Number(m.lng)}" target="_blank" style="color:var(--accent);">Weg zum Einsatzort</a></div>`;
+}
+
 function triggerAlarm(doc, meta) {
   const key = `${doc.id}:${doc.alarm_time}`;
   seenAlarms.add(key);  // schon jetzt als gesehen markieren, verhindert Doppelt-Anzeige
@@ -832,8 +840,11 @@ function triggerAlarm(doc, meta) {
   if (meta) {
     const patName  = meta.patient_alarm || meta.patient || '';
     const w3wAlarm = meta.w3w_alarm || meta.w3w || '';
+    if (meta.meldebild) detail += `<div style="margin-bottom:.4rem;">${esc(meta.meldebild)}</div>`;
+    if (meta.ort_name && !meta.w3w_alarm) detail += `<div>${esc(meta.ort_name)}</div>`;
     if (patName)  detail += `<div>Patient: <span class="alarm-patient">${esc(patName)}</span></div>`;
     if (w3wAlarm) detail += `<div>Ort: <span class="alarm-w3w">${esc(w3wAlarm)}</span></div>`;
+    else detail += kartenLink(meta);
   }
   document.getElementById('alarmDetail').innerHTML = detail;
 
@@ -992,11 +1003,13 @@ function renderMain(team, doc, meta) {
           <div class="case-patient">${esc(m.patient_alarm || m.patient || '–')}</div>
           ${ageGender ? `<div class="case-age">${esc(ageGender)}</div>` : ''}
         </div>
+        ${m.meldebild ? `<div style="font-size:.9rem;line-height:1.45;margin:.4rem 0;">${m.stichwort ? `<b>${esc(m.stichwort)}</b> · ` : ''}${esc(m.meldebild)}</div>` : ''}
+        ${m.ort_name && !m.w3w_alarm ? `<div style="font-size:.85rem;">Ort: ${esc(m.ort_name)}</div>` : ''}
         ${w3wClean ? `<div class="w3w-block">
           <div class="w3w-link">📍
             <a href="https://what3words.com/${esc(w3wClean)}" target="_blank">${esc(w3wRaw)}</a>
           </div>
-        </div>` : ''}
+        </div>` : kartenLink(m)}
         <div class="ts-row">${ts}</div>
       </div>
     </div>`;

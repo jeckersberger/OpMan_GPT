@@ -138,6 +138,26 @@ class ExerciseConfig(db.Model):
     base_url = db.Column(db.String(300), nullable=True, default="")
     admin_pin = db.Column(db.String(4), nullable=False, default="1234")
 
+    # Angaben der nutzenden Bereitschaft
+    org_name      = db.Column(db.String(120), nullable=False, default="Meine Bereitschaft")
+    leitstelle    = db.Column(db.String(60),  nullable=False, default="Führungsstelle")  # Rufname im Funk
+    verantwortlich = db.Column(db.Text, nullable=True)   # für die Datenschutzerklärung
+
+    # Übungsgebiet (NULL = Vorgabe aus app.py)
+    start_lat = db.Column(db.Float, nullable=True)
+    start_lng = db.Column(db.Float, nullable=True)
+    start_w3w = db.Column(db.String(120), nullable=True)
+    radius_m  = db.Column(db.Integer, nullable=False, default=800)
+
+    # Regionale RMI-Codes je Vorlage: {"krampfanfall": "xyz"}
+    rmi_json  = db.Column(db.Text, nullable=True)
+
+    @property
+    def rmi_overrides(self):
+        import json
+        try: return json.loads(self.rmi_json) if self.rmi_json else {}
+        except Exception: return {}
+
 
 class CaseDefinition(db.Model):
     """Vollständige Definition eines Übungsfalls (editierbar, JSON-importierbar)."""
@@ -146,6 +166,9 @@ class CaseDefinition(db.Model):
     id            = db.Column(db.String(10),  primary_key=True)   # z.B. 'P1'
     schlagwort    = db.Column(db.String(200), nullable=False, default="")
     szenario      = db.Column(db.String(200), nullable=True)       # Untertitel Karte
+    stichwort     = db.Column(db.String(20),  nullable=True)       # z.B. 'RD 2'
+    meldebild     = db.Column(db.Text,        nullable=True)       # Freitext der Einsatzmeldung
+    ort_name      = db.Column(db.String(160), nullable=True)       # z.B. 'Spielplatz am Park'
 
     patient       = db.Column(db.String(100), nullable=False, default="")
     patient_alarm = db.Column(db.String(100), nullable=True)       # falscher Name
@@ -210,6 +233,7 @@ class CaseDefinition(db.Model):
     def to_dict(self):
         return {
             "id": self.id, "schlagwort": self.schlagwort, "szenario": self.szenario,
+            "stichwort": self.stichwort, "meldebild": self.meldebild, "ort_name": self.ort_name,
             "patient": self.patient, "patient_alarm": self.patient_alarm,
             "alter": self.alter, "geschlecht": self.geschlecht,
             "w3w": self.w3w, "w3w_alarm": self.w3w_alarm, "lat": self.lat, "lng": self.lng,
@@ -242,4 +266,4 @@ class CaseProgressStep(db.Model):
     instruction = db.Column(db.Text, nullable=False)  # Anweisung für den Mime
     vitals_change = db.Column(db.Text, nullable=True)  # JSON: {"SpO2": "88%", "HF": "120"}
     sort_order = db.Column(db.Integer, nullable=False, default=0)
-    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)

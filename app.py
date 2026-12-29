@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import subprocess
 import sys
 import urllib.parse
@@ -26,6 +27,7 @@ import functools
 from flask import Flask, render_template, request, jsonify, redirect, make_response
 from sqlalchemy import text
 from models import db, Team, Mission, Assignment, CaseDoc, CaseEvtResult, RadioLogEntry, ExerciseConfig, PushSubscription, CaseDefinition, CaseProgressStep
+import fallgenerator
 
 # ── SocketIO: Optionaler Import (graceful fallback) ──
 _HAS_SOCKETIO = False
@@ -121,6 +123,12 @@ ALLOWED_AVAILABILITY = {"verfügbar", "bedingt", "nicht_verfügbar"}
 # Optional (empfohlen): welche Funkstatus gelten als "disponierbar"?
 # Wenn du ALLE "availability=verfügbar" zulassen willst, setze DISPATCHABLE... = None
 DISPATCHABLE_RADIO_STATUSES: set[int] | None = {1, 2}  # frei auf Funk / frei auf Wache
+
+
+def _xml(s) -> str:
+    """Nutzertext für ReportLab-Paragraphs maskieren."""
+    from xml.sax.saxutils import escape
+    return escape(str(s or ""))
 
 
 def _utcnow():
@@ -272,6 +280,8 @@ def _get_persistent_secret() -> str:
 def create_app():
     app = Flask(__name__)
     app.config["SECRET_KEY"] = _get_persistent_secret()
+    app.json.sort_keys = False  # Fälle in Übungsreihenfolge liefern (sonst P10 vor P7)
+    app.jinja_env.policies["json.dumps_kwargs"] = {"sort_keys": False}  # gilt für |tojson
     app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///einsatzleiter.db"
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
     # WAL-Modus für SQLite: mehrere gunicorn-Worker können gleichzeitig lesen
@@ -361,6 +371,15 @@ def create_app():
             "besonderheit": "ASS-Allergie! Fokus auf PZC / Klinikwahl.",
         },
     }
+    EXERCISE_MELDEBILDER = {
+        "P1": ("RD 2", "Radfahrer von PKW erfasst, Mann, ca. 25 J., schwer verletzt. RD und Polizei auf Anfahrt."),
+        "P2": ("RD 1", "Junge Frau, ca. 20 J., mit dem Skateboard gestürzt, Schmerzen im Handgelenk. Ansprechbar."),
+        "P3": ("RD 2", "Mann, ca. 60 J., starke Atemnot, spricht nur kurze Sätze. Lungenkrankheit bekannt."),
+        "P4": ("RD 1", "Auffahrunfall, Mann, ca. 30 J., leicht verletzt. Ausgestiegen, ansprechbar."),
+        "P5": ("RD 2", "Mann, ca. 70 J., spricht plötzlich verwaschen, Gesicht hängt einseitig. Bei Bewusstsein."),
+        "P6": ("RD 2", "Frau, ca. 55 J., starke Brustschmerzen, blass und kaltschweißig. Ansprechbar."),
+    }
+    # Vorgabe, solange unter /generator kein eigener Startpunkt gespeichert ist
     STARTPUNKT_LAT = 49.378328
     STARTPUNKT_LNG = 11.204336
 
@@ -381,6 +400,19 @@ def create_app():
             "ALTER TABLE radio_log ADD COLUMN marked BOOLEAN NOT NULL DEFAULT 0",
             "ALTER TABLE radio_log ADD COLUMN note TEXT",
             "ALTER TABLE exercise_config ADD COLUMN admin_pin VARCHAR(4) NOT NULL DEFAULT '1234'",
+            # Bestehende Installationen behalten ihre bisherigen Bezeichnungen,
+            # Neuinstallationen bekommen die neutralen Vorgaben aus models.py.
+            "ALTER TABLE exercise_config ADD COLUMN org_name VARCHAR(120) NOT NULL DEFAULT 'BRK Bereitschaft Feucht'",
+            "ALTER TABLE exercise_config ADD COLUMN leitstelle VARCHAR(60) NOT NULL DEFAULT 'Äskulap Feucht'",
+            "ALTER TABLE exercise_config ADD COLUMN verantwortlich TEXT DEFAULT 'BRK Kreisverband Nürnberger Land'",
+            "ALTER TABLE exercise_config ADD COLUMN start_lat FLOAT",
+            "ALTER TABLE exercise_config ADD COLUMN start_lng FLOAT",
+            "ALTER TABLE exercise_config ADD COLUMN start_w3w VARCHAR(120)",
+            "ALTER TABLE exercise_config ADD COLUMN radius_m INTEGER NOT NULL DEFAULT 800",
+            "ALTER TABLE exercise_config ADD COLUMN rmi_json TEXT",
+            "ALTER TABLE case_definitions ADD COLUMN stichwort VARCHAR(20)",
+            "ALTER TABLE case_definitions ADD COLUMN meldebild TEXT",
+            "ALTER TABLE case_definitions ADD COLUMN ort_name VARCHAR(160)",
             "CREATE TABLE IF NOT EXISTS case_progress_steps (id INTEGER PRIMARY KEY, case_id VARCHAR(10) NOT NULL, delay_minutes INTEGER NOT NULL DEFAULT 0, instruction TEXT NOT NULL, vitals_change TEXT, sort_order INTEGER NOT NULL DEFAULT 0, created_at DATETIME NOT NULL)",
         ]
         with db.engine.connect() as _conn:
@@ -406,6 +438,12 @@ def create_app():
                     sort_order=i,
                 ))
             db.session.flush()
+
+        # Meldebilder der Beispielfälle nachtragen (nur wenn unverändert und noch leer)
+        for cid, (stichwort, meldebild) in EXERCISE_MELDEBILDER.items():
+            row = db.session.get(CaseDefinition, cid)
+            if row and row.meldebild is None and row.schlagwort == EXERCISE_CASES[cid]["schlagwort"]:
+                row.stichwort, row.meldebild = stichwort, meldebild
 
         # CaseDoc-Einträge aus CaseDefinition initialisieren
         for cd_row in CaseDefinition.query.all():
@@ -640,6 +678,19 @@ def create_app():
         resp.delete_cookie(_ADMIN_COOKIE, path="/")
         return resp
 
+    def _startpunkt() -> dict:
+        cfg = db.session.get(ExerciseConfig, 1)
+        if cfg and cfg.start_lat is not None and cfg.start_lng is not None:
+            return {"lat": cfg.start_lat, "lng": cfg.start_lng, "w3w": (cfg.start_w3w or "").lstrip("/")}
+        return {"lat": STARTPUNKT_LAT, "lng": STARTPUNKT_LNG, "w3w": STARTPUNKT_W3W}
+
+    @app.context_processor
+    def _bereitschaft_context():
+        """Bezeichnungen der Bereitschaft in allen Templates."""
+        cfg = db.session.get(ExerciseConfig, 1)
+        return {"org_name": cfg.org_name if cfg else "", "leitstelle": cfg.leitstelle if cfg else "",
+                "verantwortlich": (cfg.verantwortlich if cfg else "") or ""}
+
     def _cases_dict(active_only: bool = False):
         """Gibt CaseDefinitions als dict zurück. active_only=True → nur aktive Fälle."""
         q = CaseDefinition.query.order_by(CaseDefinition.sort_order, CaseDefinition.id)
@@ -649,6 +700,7 @@ def create_app():
         for cd in q.all():
             result[cd.id] = {
                 "schlagwort": cd.schlagwort or "", "szenario": cd.szenario,
+                "stichwort": cd.stichwort, "meldebild": cd.meldebild, "ort_name": cd.ort_name,
                 "patient": cd.patient or "", "patient_alarm": cd.patient_alarm,
                 "alter": cd.alter, "geschlecht": cd.geschlecht,
                 "w3w": cd.w3w, "w3w_alarm": cd.w3w_alarm,
@@ -801,7 +853,7 @@ def create_app():
     @app.get("/evt")
     def evt_mobile():
         return render_template("evt.html", cases=_cases_dict(),
-                               startpunkt_w3w=STARTPUNKT_W3W)
+                               startpunkt=_startpunkt())
 
     @app.get("/beobachter")
     @admin_page_required
@@ -1149,9 +1201,12 @@ def create_app():
                 "schlagwort": cd.schlagwort or "",
                 "patient": cd.patient or "",
                 "w3w": cd.w3w or "",
+                "stichwort": cd.stichwort or "",
+                "meldebild": cd.meldebild or "",
+                "ort_name": cd.ort_name or "",
                 "spontan": cd.spontan,
             }
-        result["startpunkt"] = {"lat": STARTPUNKT_LAT, "lng": STARTPUNKT_LNG, "w3w": STARTPUNKT_W3W}
+        result["startpunkt"] = _startpunkt()
         return result
 
     @app.get("/api/exercise/geodata")
@@ -1303,7 +1358,9 @@ function show(id){
     def get_exercise_config():
         cfg = db.session.get(ExerciseConfig, 1)
         return jsonify({"evt_count": cfg.evt_count if cfg else 6,
-                        "base_url": cfg.base_url if cfg else ""})
+                        "base_url": cfg.base_url if cfg else "",
+                        "org_name": cfg.org_name if cfg else "",
+                        "leitstelle": cfg.leitstelle if cfg else ""})
 
     @app.post("/api/exercise/config")
     @admin_required
@@ -1485,6 +1542,204 @@ function show(id){
         return jsonify({"created": created})
 
     # ---------------------------
+    # Übungsgenerator (Vorlagen + POIs → Fälle)
+    # ---------------------------
+    def _naechste_id(prefix: str) -> str:
+        """Nächste freie Fall-ID, z.B. P7 oder S3."""
+        nummern = [int(cid[len(prefix):]) for (cid,) in db.session.query(CaseDefinition.id)
+                   if cid.startswith(prefix) and cid[len(prefix):].isdigit()]
+        return f"{prefix}{max(nummern, default=0) + 1}"
+
+    def _fall_anlegen(cid: str, f: dict, spontan: bool = False) -> CaseDefinition:
+        """Legt CaseDefinition, CaseDoc und Verlaufskarten aus einem Entwurf an."""
+        def txt(feld, laenge=None):
+            wert = str(f.get(feld) or "").strip()
+            return (wert[:laenge] if laenge else wert) or None
+
+        def js(feld, typ):
+            wert = f.get(feld)
+            return json.dumps(wert, ensure_ascii=False) if isinstance(wert, typ) and wert else None
+
+        max_sort = db.session.query(db.func.max(CaseDefinition.sort_order)).scalar() or 0
+        cd = CaseDefinition(
+            id=cid, schlagwort=txt("schlagwort", 200) or "", szenario=txt("szenario", 200),
+            stichwort=txt("stichwort", 20), meldebild=txt("meldebild"), ort_name=txt("ort_name", 160),
+            patient=txt("patient", 100) or "", patient_alarm=txt("patient_alarm", 100),
+            alter=f.get("alter"), geschlecht=txt("geschlecht", 1),
+            lat=f.get("lat"), lng=f.get("lng"), w3w=txt("w3w", 120),
+            rmi_soll=txt("rmi_soll", 20), sk_soll=txt("sk_soll", 20), pzc_soll=txt("pzc_soll", 50),
+            kein_transport=bool(f.get("kein_transport")),
+            vitals_json=js("vitals", dict), befund_json=js("befund", list),
+            abcde_json=js("abcde", dict), sampler_json=js("sampler", dict),
+            abcd_soll_json=js("abcd_soll", dict), besonderheit=txt("besonderheit"),
+            active=True, spontan=spontan, sort_order=max_sort + 1,
+        )
+        db.session.add(cd)
+        CaseProgressStep.query.filter_by(case_id=cid).delete()
+        for i, v in enumerate(f.get("verlauf") or []):
+            db.session.add(CaseProgressStep(
+                case_id=cid, delay_minutes=int(v.get("delay", 0)), instruction=str(v.get("instruction", "")),
+                vitals_change=json.dumps(v.get("vitals") or {}, ensure_ascii=False), sort_order=i,
+            ))
+        return cd
+
+    def _gebiet(data: dict) -> tuple[float, float, int]:
+        """Startpunkt und Umkreis aus dem Request, ValueError bei Unsinn."""
+        lat, lng, radius = _koordinate(data.get("lat"), data.get("lng")) + (int(data.get("radius", 800)),)
+        if not 100 <= radius <= 5000:
+            raise ValueError("Der Umkreis muss zwischen 100 und 5000 Metern liegen.")
+        return lat, lng, radius
+
+    def _koordinate(lat, lng) -> tuple[float, float]:
+        try:
+            lat, lng = float(lat), float(lng)
+        except (TypeError, ValueError):
+            raise ValueError("Ungültige Koordinaten.") from None
+        if not (-85 <= lat <= 85 and -180 <= lng <= 180):  # fängt auch NaN ab
+            raise ValueError("Ungültige Koordinaten.")
+        return lat, lng
+
+    @app.get("/generator")
+    @admin_page_required
+    def generator_seite():
+        cfg = db.session.get(ExerciseConfig, 1)
+        return render_template("generator.html", start=_startpunkt(), radius=cfg.radius_m or 800,
+                               vorlagen=fallgenerator.vorlagen_uebersicht(cfg.rmi_overrides))
+
+    @app.get("/api/generator/vorlagen")
+    @admin_required
+    def generator_vorlagen():
+        cfg = db.session.get(ExerciseConfig, 1)
+        return jsonify(fallgenerator.vorlagen_uebersicht(cfg.rmi_overrides))
+
+    @app.get("/api/generator/meldebild/<string:key>")
+    @admin_required
+    def generator_meldebild(key: str):
+        """Meldebild-Vorschläge zu einer Vorlage (für Spontanfall und Editor)."""
+        if key not in fallgenerator.VORLAGEN:
+            return jsonify({"error": "Unbekannte Vorlage"}), 404
+        e = fallgenerator.entwurf(key, random.Random())
+        return jsonify({k: e[k] for k in ("schlagwort", "stichwort", "meldebild", "meldebilder",
+                                          "patient", "alter", "geschlecht")})
+
+    @app.post("/api/generator/vorschlag")
+    @admin_required
+    def generator_vorschlag():
+        """Erzeugt Entwürfe. Gespeichert wird erst über /api/generator/uebernehmen."""
+        data = request.get_json(force=True) or {}
+        try:
+            lat, lng, radius = _gebiet(data)
+            anzahl = int(data.get("anzahl", 6))
+            belegt = [_koordinate(*p) for p in data.get("belegt") or []]
+        except (TypeError, ValueError) as e:
+            return jsonify({"error": str(e)}), 400
+        if not 1 <= anzahl <= 20:
+            return jsonify({"error": "Bitte 1 bis 20 Einsätze wählen."}), 400
+        hinweis = None
+        try:
+            pois = fallgenerator.lade_pois(lat, lng, radius)
+            if not pois:
+                hinweis = "Im Umkreis wurden keine passenden Orte gefunden."
+        except RuntimeError as e:
+            pois, hinweis = [], str(e)
+        cfg = db.session.get(ExerciseConfig, 1)
+        faelle = fallgenerator.erzeuge_entwuerfe(
+            anzahl, data.get("vorlagen") or [], pois, lat, lng, radius,
+            namensfalle=bool(data.get("namensfalle")), rmi_overrides=cfg.rmi_overrides, belegt=belegt)
+        return jsonify({"faelle": faelle, "pois": pois, "hinweis": hinweis})
+
+    @app.post("/api/generator/uebernehmen")
+    @admin_required
+    def generator_uebernehmen():
+        """Speichert die bestätigten Entwürfe samt Startpunkt und Umkreis."""
+        data = request.get_json(force=True) or {}
+        faelle = data.get("faelle") or []
+        try:
+            lat, lng, radius = _gebiet(data)
+            if not 1 <= len(faelle) <= 20:
+                raise ValueError("Bitte 1 bis 20 Einsätze übergeben.")
+            for f in faelle:
+                f["lat"], f["lng"] = _koordinate(f.get("lat"), f.get("lng"))
+                if not str(f.get("schlagwort") or "").strip():
+                    raise ValueError("Jeder Einsatz braucht ein Schlagwort.")
+        except (TypeError, ValueError, AttributeError) as e:
+            return jsonify({"error": str(e)}), 400
+
+        # w3w vorab auflösen. Beim ersten Fehler abbrechen, sonst wartet man offline pro Fall.
+        w3w_ok = True
+        start_alt = _startpunkt()
+        start_w3w = start_alt["w3w"]
+        if fallgenerator.distanz_m((lat, lng), (start_alt["lat"], start_alt["lng"])) > 3 or not start_w3w:
+            start_w3w = reverse_w3w(lat, lng)
+            w3w_ok = bool(start_w3w)
+        for f in faelle:
+            f["w3w"] = reverse_w3w(f["lat"], f["lng"]) if w3w_ok else None
+            w3w_ok = w3w_ok and bool(f["w3w"])
+
+        cfg = db.session.get(ExerciseConfig, 1)
+        cfg.start_lat, cfg.start_lng, cfg.radius_m = lat, lng, radius
+        cfg.start_w3w = start_w3w
+        if data.get("alte_ausblenden", True):
+            CaseDefinition.query.update({"active": False})
+        ids = []
+        for f in faelle:
+            cid = _naechste_id("P")
+            _fall_anlegen(cid, f)
+            db.session.merge(CaseDoc(id=cid))
+            db.session.flush()
+            ids.append(cid)
+        db.session.commit()
+        _emit_refresh("dashboard")
+        return jsonify({"ok": True, "ids": ids, "w3w_ok": w3w_ok}), 201
+
+    @app.patch("/api/cases/<string:case_id>/position")
+    @admin_required
+    def case_position(case_id: str):
+        """Verschiebt einen Fall (Drag auf der Karte)."""
+        cd = db.get_or_404(CaseDefinition, case_id)
+        data = request.get_json(force=True) or {}
+        try:
+            cd.lat, cd.lng = _koordinate(data.get("lat"), data.get("lng"))
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+        # Die alte w3w-Adresse und Ortsbezeichnung würden zum alten Ort führen
+        cd.w3w = reverse_w3w(cd.lat, cd.lng)
+        cd.ort_name = str(data.get("ort_name") or "").strip()[:160] or None
+        cd.updated_at = _utcnow()
+        for m in Mission.query.filter(Mission.title.like(f"{case_id}:%")).all():
+            m.lat, m.lng, m.updated_at = cd.lat, cd.lng, _utcnow()
+        db.session.commit()
+        _emit_refresh("dashboard")
+        return jsonify({"ok": True, "id": cd.id, "lat": cd.lat, "lng": cd.lng, "w3w": cd.w3w})
+
+    # ---------------------------
+    # Einstellungen der Bereitschaft
+    # ---------------------------
+    @app.get("/einstellungen")
+    @admin_page_required
+    def einstellungen():
+        cfg = db.session.get(ExerciseConfig, 1)
+        return render_template("einstellungen.html", cfg=cfg, gespeichert="ok" in request.args,
+                               vorlagen=fallgenerator.vorlagen_uebersicht(cfg.rmi_overrides))
+
+    @app.post("/einstellungen")
+    @admin_required
+    def einstellungen_speichern():
+        cfg = db.session.get(ExerciseConfig, 1)
+        f = request.form
+        cfg.org_name = f.get("org_name", "").strip()[:120] or cfg.org_name
+        cfg.leitstelle = f.get("leitstelle", "").strip()[:60] or cfg.leitstelle
+        cfg.verantwortlich = f.get("verantwortlich", "").strip() or None
+        rmi = {}
+        for key, v in fallgenerator.VORLAGEN.items():
+            wert = f.get(f"rmi_{key}", "").strip()
+            if wert and wert != v.get("rmi") and len(wert) == 3 and wert.isdigit():
+                rmi[key] = wert
+        cfg.rmi_json = json.dumps(rmi) if rmi else None
+        db.session.commit()
+        return redirect("/einstellungen?ok")
+
+    # ---------------------------
     # Case Editor + Patientenkarten
     # ---------------------------
     @app.get("/cases")
@@ -1499,7 +1754,7 @@ function show(id){
     @app.get("/cases/new")
     @admin_page_required
     def case_new():
-        return render_template("cases.html", cases=[], editing=CaseDefinition(), is_new=True)
+        return render_template("cases.html", cases=[], editing=CaseDefinition(id=_naechste_id("P")), is_new=True)
 
     @app.post("/cases/new")
     @admin_required
@@ -1537,6 +1792,7 @@ function show(id){
     @admin_required
     def case_delete(case_id):
         cd = db.get_or_404(CaseDefinition, case_id)
+        CaseProgressStep.query.filter_by(case_id=case_id).delete()
         # CaseDoc mitlöschen, damit kein verwaister Datensatz im Protokoll bleibt
         doc = db.session.get(CaseDoc, case_id)
         if doc:
@@ -1549,6 +1805,9 @@ function show(id){
     def _save_case_from_form(cd: CaseDefinition, data):
         cd.schlagwort     = data.get("schlagwort", "").strip()
         cd.szenario       = data.get("szenario", "").strip() or None
+        cd.stichwort      = data.get("stichwort", "").strip()[:20] or None
+        cd.meldebild      = data.get("meldebild", "").strip() or None
+        cd.ort_name       = data.get("ort_name", "").strip()[:160] or None
         cd.patient        = data.get("patient", "").strip()
         cd.patient_alarm  = data.get("patient_alarm", "").strip() or None
         cd.alter          = int(data["alter"]) if data.get("alter") else None
@@ -1658,7 +1917,7 @@ function show(id){
                     created += 1
                 else:
                     updated += 1
-                for field in ("schlagwort", "szenario", "patient", "patient_alarm",
+                for field in ("schlagwort", "szenario", "stichwort", "meldebild", "ort_name", "patient", "patient_alarm",
                               "alter", "geschlecht", "w3w", "w3w_alarm", "lat", "lng",
                               "rmi_soll", "sk_soll", "pzc_soll", "besonderheit", "hinweis",
                               "kein_transport", "sort_order"):
@@ -1942,7 +2201,7 @@ function show(id){
         rs_label  = RADIO_STATUS_LABELS.get(restore_rs, f"S{restore_rs}")
         db.session.add(RadioLogEntry(
             timestamp=_utcnow(),
-            sender="Äskulap Feucht",
+            sender=_leitstelle_name(),
             receiver=team.callsign or team.name,
             fms_status=restore_rs,
             case_ref=_case_ref,
@@ -2263,38 +2522,28 @@ function show(id){
         werden aber NICHT in den JSON-/Vorlagen-Export aufgenommen.
         """
         data = request.get_json(force=True)
-        schlagwort = (data.get("schlagwort") or "").strip()
-        if not schlagwort:
+        # Mit Vorlage entsteht ein vollständiger Fall, eigene Eingaben gehen vor
+        fall: dict = {}
+        if data.get("vorlage"):
+            if data["vorlage"] not in fallgenerator.VORLAGEN:
+                return jsonify({"error": "Unbekannte Vorlage"}), 400
+            cfg = db.session.get(ExerciseConfig, 1)
+            fall = fallgenerator.entwurf(data["vorlage"], random.Random(), cfg.rmi_overrides if cfg else {})
+            # Das Meldebild nennt Alter und Geschlecht; beides aus dem gezeigten Vorschlag übernehmen
+            if isinstance(data.get("alter"), int) and data.get("geschlecht") in ("m", "w"):
+                fall["alter"], fall["geschlecht"] = data["alter"], data["geschlecht"]
+                fall["pzc_soll"] = fallgenerator.pzc_soll(fall["rmi_soll"], fall["alter"], fall["sk_soll"])
+        for feld in ("schlagwort", "stichwort", "meldebild", "patient", "ort_name", "w3w"):
+            wert = str(data.get(feld) or "").strip()
+            if wert:
+                fall[feld] = wert
+        if not fall.get("schlagwort"):
             return jsonify({"error": "schlagwort is required"}), 400
+        fall.setdefault("patient", "Unbekannt")
+        fall["lat"], fall["lng"] = data.get("lat"), data.get("lng")
 
-        # Auto-ID: S1, S2, S3, ...
-        existing = CaseDefinition.query.filter(
-            CaseDefinition.id.like("S%")
-        ).all()
-        existing_nums = []
-        for cd in existing:
-            try:
-                existing_nums.append(int(cd.id[1:]))
-            except ValueError:
-                pass
-        next_num = max(existing_nums, default=0) + 1
-        new_id = f"S{next_num}"
-
-        # Sort order: nach allen bestehenden Fällen
-        max_sort = db.session.query(db.func.max(CaseDefinition.sort_order)).scalar() or 0
-
-        cd = CaseDefinition(
-            id=new_id,
-            schlagwort=schlagwort,
-            patient=(data.get("patient") or "").strip() or "Unbekannt",
-            lat=data.get("lat"),
-            lng=data.get("lng"),
-            w3w=(data.get("w3w") or "").strip() or None,
-            active=True,
-            spontan=True,
-            sort_order=max_sort + 1,
-        )
-        db.session.add(cd)
+        new_id = _naechste_id("S")
+        cd = _fall_anlegen(new_id, fall, spontan=True)
 
         # CaseDoc sicherstellen
         if db.session.get(CaseDoc, new_id) is None:
@@ -2325,6 +2574,7 @@ function show(id){
         doc = db.session.get(CaseDoc, case_id)
         if doc:
             db.session.delete(doc)
+        CaseProgressStep.query.filter_by(case_id=case_id).delete()
         # CaseEvtResult-Einträge aufräumen
         CaseEvtResult.query.filter_by(case_id=case_id).delete()
         # Zugehörige Mission + Assignments löschen (erstellt beim Alarmieren)
@@ -2429,7 +2679,7 @@ function show(id){
                         cases_updated += 1
 
                     # Alle Felder aktualisieren
-                    for field in ("schlagwort", "szenario", "patient", "patient_alarm",
+                    for field in ("schlagwort", "szenario", "stichwort", "meldebild", "ort_name", "patient", "patient_alarm",
                                   "alter", "geschlecht", "w3w", "w3w_alarm", "lat", "lng",
                                   "rmi_soll", "sk_soll", "pzc_soll", "besonderheit", "hinweis",
                                   "kein_transport", "sort_order"):
@@ -2786,8 +3036,8 @@ function show(id){
         evt_count = cfg.evt_count if cfg else 6
 
         today_str = dt.now().strftime("%d.%m.%Y")
-        title = Paragraph("Funkprotokoll – BRK Übung Feucht", title_style)
-        subtitle = Paragraph(f"Datum: {today_str} | Ort: Feucht | EVT-Anzahl: {evt_count}", subtitle_style)
+        title = Paragraph(f"Funkprotokoll – {_xml(cfg.org_name if cfg else '')}", title_style)
+        subtitle = Paragraph(f"Datum: {today_str} | EVT-Anzahl: {evt_count}", subtitle_style)
 
         story.append(title)
         story.append(subtitle)
@@ -2853,6 +3103,7 @@ function show(id){
 
     def _add_pdf_footer(canvas, doc):
         """Fügt Seitennummern zum PDF hinzu."""
+        from reportlab.lib.units import cm
         canvas.saveState()
         canvas.setFont("Helvetica", 8)
         canvas.drawString(1*cm, 0.5*cm, f"Seite {doc.page}")
@@ -2929,7 +3180,7 @@ function show(id){
         """
         result = {}
 
-        for case_id in ["P1", "P2", "P3", "P4", "P5", "P6"]:
+        for case_id in _cases_dict(active_only=True):
             case_doc = db.session.get(CaseDoc, case_id)
             if not case_doc or not case_doc.alarm_time:
                 result[case_id] = {
@@ -3041,7 +3292,7 @@ function show(id){
         )
 
         # ── Header ──
-        header_text = f"Meldezettel – Funkübung BRK Feucht<br/>{datetime.now().strftime('%d.%m.%Y')}"
+        header_text = f"Meldezettel – {_xml(db.session.get(ExerciseConfig, 1).org_name)}<br/>{datetime.now().strftime('%d.%m.%Y')}"
         story.append(Paragraph(header_text, style_heading))
         story.append(Spacer(1, 0.3*cm))
 
@@ -3055,7 +3306,11 @@ function show(id){
 
         # ── Schlagwort (case title) ──
         if case_def.schlagwort:
-            story.append(Paragraph(f"<b>Schlagwort:</b> {case_def.schlagwort}", style_normal))
+            story.append(Paragraph(f"<b>Schlagwort:</b> {_xml(' '.join(filter(None, [case_def.stichwort, case_def.schlagwort])))}", style_normal))
+        if case_def.meldebild:
+            story.append(Paragraph(f"<b>Meldebild:</b> {_xml(case_def.meldebild)}", style_normal))
+        if case_def.ort_name:
+            story.append(Paragraph(f"<b>Ort:</b> {_xml(case_def.ort_name)}", style_normal))
 
         # ── Patient Information ──
         patient_parts = []
@@ -3216,7 +3471,7 @@ function show(id){
             )
 
             # Build each case page (reuse single-case logic)
-            header_text = f"Meldezettel – Funkübung BRK Feucht<br/>{datetime.now().strftime('%d.%m.%Y')}"
+            header_text = f"Meldezettel – {_xml(db.session.get(ExerciseConfig, 1).org_name)}<br/>{datetime.now().strftime('%d.%m.%Y')}"
             story.append(Paragraph(header_text, style_heading))
             story.append(Spacer(1, 0.3*cm))
 
@@ -3228,7 +3483,11 @@ function show(id){
             story.append(Spacer(1, 0.2*cm))
 
             if case_def.schlagwort:
-                story.append(Paragraph(f"<b>Schlagwort:</b> {case_def.schlagwort}", style_normal))
+                story.append(Paragraph(f"<b>Schlagwort:</b> {_xml(' '.join(filter(None, [case_def.stichwort, case_def.schlagwort])))}", style_normal))
+            if case_def.meldebild:
+                story.append(Paragraph(f"<b>Meldebild:</b> {_xml(case_def.meldebild)}", style_normal))
+            if case_def.ort_name:
+                story.append(Paragraph(f"<b>Ort:</b> {_xml(case_def.ort_name)}", style_normal))
 
             patient_parts = []
             if case_def.patient:
@@ -3327,6 +3586,11 @@ function show(id){
 # ---------------------------
 # Synchronisation-Helfer
 # ---------------------------
+def _leitstelle_name() -> str:
+    cfg = db.session.get(ExerciseConfig, 1)
+    return cfg.leitstelle if cfg else "Führungsstelle"
+
+
 def _auto_log(team: "Team", rs: int, case_ref: str | None = None) -> None:
     """Erstellt automatisch einen RadioLogEntry für eine FMS-Statusänderung."""
     label = RADIO_STATUS_LABELS.get(rs, f"S{rs}")
@@ -3334,7 +3598,7 @@ def _auto_log(team: "Team", rs: int, case_ref: str | None = None) -> None:
     entry = RadioLogEntry(
         timestamp=_utcnow(),
         sender=name,
-        receiver="Äskulap Feucht",
+        receiver=_leitstelle_name(),
         fms_status=rs,
         case_ref=case_ref,
         message=f"FMS {rs} – {label}",

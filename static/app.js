@@ -21,6 +21,7 @@ let casesMeta   = {};             // from /api/cases/meta (aktive Fälle)
 let exerciseMarkers = new Map();  // caseId (string) -> L.Marker
 let connectionLines = [];         // L.Polyline[] team <-> case
 let startpunktMarker = null;
+let moveMode = false;               // Fall-Marker per Drag verschiebbar?
 
 const $ = (id) => document.getElementById(id);
 
@@ -160,7 +161,7 @@ function initMap(){
   }
 
   const layers = {
-    "🗺 OpenStreetMap": L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    "🗺 OpenStreetMap": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19, attribution: "&copy; OpenStreetMap"
     }),
     "🛰 Satellite": L.tileLayer(
@@ -173,7 +174,7 @@ function initMap(){
   };
 
   layers["🗺 OpenStreetMap"].addTo(map);
-  L.control.layers(layers, {}, { position: "topright", collapsed: false }).addTo(map);
+  L.control.layers(layers, {}, { position: "topright", collapsed: true }).addTo(map);
 
   map.on("click", (e) => {
     _handleMapClick(e.latlng.lat, e.latlng.lng);
@@ -403,11 +404,15 @@ function refreshExerciseLayer() {
 
     const tooltipText = `${completed ? "✓ FERTIG | " : ""}${id}: ${data.schlagwort}${walkExtra}`;
     const w3wLink = data.w3w ? `<br>📍 <a href="https://what3words.com/${esc(data.w3w.replace('///',''))}" target="_blank" style="color:#4ea1ff;text-decoration:none;font-family:monospace;font-size:.85em;">${esc(data.w3w)}</a>` : "";
-    const popupHtml = `<b>${esc(id)}</b>: ${esc(data.schlagwort)}<br>Patient: ${esc(data.patient)}${w3wLink}` +
+    const popupHtml = `<b>${esc(id)}</b>: ${esc(data.schlagwort)}` +
+      (data.meldebild ? `<br>${esc(data.meldebild)}` : "") +
+      (data.ort_name ? `<br>Ort: ${esc(data.ort_name)}` : "") +
+      `<br>Patient: ${esc(data.patient)}${w3wLink}` +
       (completed ? `<br><b style="color:#3ddc84">✓ Station abgeschlossen</b>` : "");
 
     if (exerciseMarkers.has(id)) {
       const marker = exerciseMarkers.get(id);
+      if (marker._dragging) continue;   // nicht unter dem Mauszeiger wegziehen
       marker.setLatLng(ll);
       marker.setIcon(makeExerciseIcon(color, id, completed));
       if (marker.getTooltip()) {
@@ -417,7 +422,9 @@ function refreshExerciseLayer() {
       }
       marker.setPopupContent(popupHtml);
     } else {
-      const marker = L.marker(ll, { icon: makeExerciseIcon(color, id, completed) })
+      const marker = L.marker(ll, { icon: makeExerciseIcon(color, id, completed), draggable: moveMode })
+        .on("dragstart", (e) => { e.target._dragging = true; })
+        .on("dragend", (e) => { e.target._dragging = false; moveCase(id, e.target.getLatLng().wrap()); })
         .addTo(map)
         .bindTooltip(tooltipText, { permanent: true, direction: "right", offset: [18, 0], opacity: 0.9 })
         .bindPopup(popupHtml);
@@ -437,6 +444,28 @@ function refreshExerciseLayer() {
       startpunktMarker.setLatLng([sp.lat, sp.lng]);
     }
   }
+}
+
+// Fälle auf der Karte verschieben (nur im Verschiebe-Modus, damit nichts aus Versehen wandert)
+function toggleMoveMode() {
+  moveMode = !moveMode;
+  for (const m of exerciseMarkers.values()) moveMode ? m.dragging.enable() : m.dragging.disable();
+  const btn = $("btnMove");
+  btn.setAttribute("aria-pressed", String(moveMode));
+  btn.textContent = moveMode ? "Verschieben beenden" : "Einsätze verschieben";
+}
+
+async function moveCase(id, ll) {
+  try {
+    const r = await api(`/api/cases/${id}/position`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lat: ll.lat, lng: ll.lng }),
+    });
+    Object.assign(exerciseGeodata.cases[id] || {}, { lat: r.lat, lng: r.lng, w3w: r.w3w || "", ort_name: "" });
+  } catch (_) { /* Meldung kam schon aus api(); Marker springt unten zurück */ }
+  refreshExerciseLayer();
+  renderExerciseCases();
 }
 
 async function loadExerciseLayer() {
@@ -551,7 +580,9 @@ function rebuildMarkers(){
 // ---------------- Render: Teams ----------------
 function renderTeams(){
   const root = $("teamsList");
-  root.innerHTML = "";
+  // Aufgeklappte Karten über das Neuzeichnen hinweg offen halten
+  const offen = new Set([...root.querySelectorAll("details[open]")].map(d => d.dataset.teamDetails));
+  root.innerHTML = teams.length ? "" : `<div class="mini">Noch keine Trupps angelegt.</div>`;
 
   teams.forEach(t => {
     const sel = (t.id === selectedTeamId);
@@ -559,67 +590,53 @@ function renderTeams(){
     const latVal = (t.lat == null ? "" : String(t.lat));
     const lngVal = (t.lng == null ? "" : String(t.lng));
 
-    const assignedHtml = assigned.length
-      ? `<div class="mini"><b>Zugewiesene Einsätze:</b><br/>${assigned
-          .map(mi => `• ${esc(mi.title)} (${esc(mi.status)}, P${esc(mi.priority)})`)
-          .join("<br/>")}</div>`
-      : `<div class="mini">Keine zugewiesenen Einsätze</div>`;
+    const assignedHtml = assigned.map(mi => `<div class="mini">Einsatz: ${esc(mi.title)}</div>`).join("");
+    const age = gpsAgeSec(t);
+    const gpsBadge = t.lat == null
+      ? `<span class="badge">keine Position</span>`
+      : (age !== null && age < 120)
+        ? `<span class="badge" style="color:#3ddc84;border-color:#3ddc84;">GPS live</span>`
+        : t.gps_updated_at
+          ? `<span class="badge" style="color:#f5c842;border-color:#f5c842;">GPS ${new Date(t.gps_updated_at).toLocaleTimeString("de-DE", {hour:"2-digit", minute:"2-digit"})}</span>`
+          : `<span class="badge">Position manuell</span>`;
 
     const el = document.createElement("div");
-    el.className = "item";
+    el.className = "item" + (sel ? " sel" : "");
 
     el.innerHTML = `
       <div class="row">
-        <div>
-          <div><b>${colorDot(t.color)}${esc(t.name)}</b>
-            ${t.callsign ? `<span class="badge">${esc(t.callsign)}</span>` : ""}
-          </div>
-          <div style="margin-top:4px;">
-            ${radioBadge(t.radio_status, t.radio_status_label, !!t.pending_alarm)}
-            ${(t.radio_group||"regelfunk")==="bettenkanal"
-              ? `<span class="badge" style="color:#c084fc;border-color:#c084fc;">🏥 Betten</span>`
-              : `<span class="badge" style="color:#4ea1ff;border-color:#4ea1ff;">📻 Regel</span>`}
-            ${(()=>{
-              if (t.lat == null) return `<span class="badge">ohne Position</span>`;
-              const age = gpsAgeSec(t);
-              const live = age !== null && age < 120;
-              const gpsLabel = live
-                ? `<span class="badge" style="color:#3ddc84;border-color:#3ddc84;">● GPS live</span>`
-                : (t.gps_updated_at
-                    ? `<span class="badge" style="color:#f5c842;border-color:#f5c842;" title="GPS ${new Date(t.gps_updated_at).toLocaleTimeString('de-DE')}">○ GPS ${new Date(t.gps_updated_at).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}</span>`
-                    : `<span class="badge">manuell</span>`);
-              return `<span class="badge">${Number(t.lat).toFixed(4)}, ${Number(t.lng).toFixed(4)}</span> ${gpsLabel}`;
-            })()}
-            ${assignedTeamIds.has(t.id) ? `<span class="badge">zugewiesen</span>` : ""}
-          </div>
-        </div>
-        <div class="badge ${sel ? "sel" : ""}">ID ${esc(t.id)}</div>
+        <div class="title">${colorDot(t.color)}${esc(t.name)}${t.callsign ? ` <span class="mini">${esc(t.callsign)}</span>` : ""}</div>
+        ${radioBadge(t.radio_status, t.radio_status_label, !!t.pending_alarm)}
       </div>
-
+      <div class="badges">
+        ${(t.radio_group||"regelfunk")==="bettenkanal"
+          ? `<span class="badge" style="color:#c084fc;border-color:#c084fc;">Bettenkanal</span>`
+          : `<span class="badge">Regelfunk</span>`}
+        ${gpsBadge}
+      </div>
+      ${assignedHtml}
       <div class="row">
-        <select data-team-radio="${esc(t.id)}" title="Funkstatus">
+        <select data-team-radio="${esc(t.id)}" aria-label="Funkstatus von ${esc(t.name)}">
           ${RADIO_OPTIONS.map(([v, txt]) => `<option value="${v}" ${v===t.radio_status?"selected":""}>${esc(txt)}</option>`).join("")}
         </select>
-      </div>
-
-      <div class="row">
-        <input data-team-color="${esc(t.id)}" type="color" value="${esc(t.color || "#4ea1ff")}" title="Trupp-Farbe" />
-        <button data-team-select="${esc(t.id)}">${sel ? "Ausgewählt" : "Wählen"}</button>
         <button data-team-pan="${esc(t.id)}">Karte</button>
-        <button data-team-del="${esc(t.id)}">Löschen</button>
       </div>
-
-      <div class="mini"><b>Position ändern:</b></div>
-      <div class="row">
-        <input data-team-lat="${esc(t.id)}" placeholder="lat" value="${esc(latVal)}" />
-        <input data-team-lng="${esc(t.id)}" placeholder="lng" value="${esc(lngVal)}" />
-      </div>
-      <div class="row">
-        <button data-team-useclick="${esc(t.id)}">Kartenklick übernehmen</button>
-        <button data-team-savepos="${esc(t.id)}">Position speichern</button>
-      </div>
-
-      ${assignedHtml}
+      <details data-team-details="${esc(t.id)}" ${offen.has(String(t.id)) ? "open" : ""}>
+        <summary>Position und Farbe</summary>
+        <div class="row">
+          <input data-team-lat="${esc(t.id)}" placeholder="Breite" aria-label="Breitengrad" value="${esc(latVal)}" />
+          <input data-team-lng="${esc(t.id)}" placeholder="Länge" aria-label="Längengrad" value="${esc(lngVal)}" />
+        </div>
+        <div class="row">
+          <button data-team-useclick="${esc(t.id)}" style="flex:1">Vom Kartenklick</button>
+          <button data-team-savepos="${esc(t.id)}" style="flex:1">Speichern</button>
+        </div>
+        <div class="row">
+          <input data-team-color="${esc(t.id)}" type="color" value="${esc(t.color || "#4ea1ff")}" aria-label="Farbe des Trupps" />
+          <button data-team-select="${esc(t.id)}">${sel ? "Ausgewählt" : "Auswählen"}</button>
+          <button class="danger" data-team-del="${esc(t.id)}">Löschen</button>
+        </div>
+      </details>
     `;
     root.appendChild(el);
   });
@@ -962,7 +979,7 @@ function renderExerciseCases() {
         + (assignedTeam ? ` <span style="background:${teamCol}22;color:${teamCol};border:1px solid ${teamCol};padding:1px 6px;border-radius:999px;font-size:11px;font-weight:600;">S${teamStatus}</span>` : "")
         + `</div>`;
     } else if (!completed) {
-      evtLine = `<div class="mini" style="color:#ff6b6b;">Kein EVT zugewiesen</div>`;
+      evtLine = "";
     }
 
     const timeLine = doc?.alarm_time
@@ -981,34 +998,37 @@ function renderExerciseCases() {
         : `<option value="">Keine freien Trupps</option>`;
 
       assignHtml = `
-        <div class="row" style="margin-top:4px;">
+        <div class="row">
           <select data-case-assign-team="${esc(id)}" style="flex:1;">
             <option value="">Trupp wählen…</option>
             ${options}
           </select>
-          <button data-case-alarm-btn="${esc(id)}" style="background:#3a2800;color:#f5c842;border-color:#f5c842;font-weight:700;">
-            ${isAlarmed ? "Neu zuweisen" : "🔔 Alarmieren"}
+          <button class="alarm" data-case-alarm-btn="${esc(id)}">
+            ${isAlarmed ? "Neu zuweisen" : "Alarmieren"}
           </button>
         </div>`;
     }
 
     const isSpontan = !!data.spontan || id.startsWith("S");
-    const w3wLine = data.w3w ? `<div class="mini">📍 <span style="font-family:monospace;color:#4ea1ff;">${esc(data.w3w)}</span></div>` : "";
+    const ort = [data.ort_name, data.w3w].filter(Boolean).map(esc).join(" · ");
+    const w3wLine = ort ? `<div class="mini">Ort: ${ort}</div>` : "";
 
     el.innerHTML = `
       <div class="row">
         <div style="flex:1;">
-          <div><b>${esc(id)}: ${esc(data.schlagwort || "")}</b>${isSpontan ? ' <span class="badge" style="background:#f5c84222;color:#f5c842;border-color:#f5c842;font-size:10px;">spontan</span>' : ""}</div>
-          <div style="margin-top:4px;">
+          <div class="title">${esc(id)}: ${esc(data.schlagwort || "")}${isSpontan ? ' <span class="badge" style="background:#f5c84222;color:#f5c842;border-color:#f5c842;">spontan</span>' : ""}</div>
+          <div class="badges" style="margin-top:6px;">
+            ${data.stichwort ? `<span class="badge">${esc(data.stichwort)}</span>` : ""}
             <span class="badge" style="background:${color}22;color:${color};border-color:${color};">${esc(statusText)}</span>
             ${timeLine}
             ${completed ? '<span class="badge" style="background:#3ddc8422;color:#3ddc84;border-color:#3ddc84;">✓ erledigt</span>' : ""}
           </div>
         </div>
-        <button data-case-pan="${esc(id)}" style="padding:6px 10px;flex-shrink:0;" title="Auf Karte zeigen">📍</button>
+        <button data-case-pan="${esc(id)}" title="Auf der Karte zeigen">Karte</button>
         ${isSpontan ? `<button data-case-del-spontan="${esc(id)}" style="padding:6px 10px;flex-shrink:0;background:#2a0a0a;color:#ff6b6b;border:1px solid #ff6b6b;" title="Spontan-Fall löschen">🗑</button>` : ""}
       </div>
       ${evtLine}
+      ${data.meldebild ? `<div class="mb">${esc(data.meldebild)}</div>` : ""}
       ${data.patient ? `<div class="mini">Patient: ${esc(data.patient)}</div>` : ""}
       ${w3wLine}
       ${assignHtml}
@@ -1772,47 +1792,65 @@ window.addEventListener("DOMContentLoaded", async () => {
   loadLanInfo();
 });
 
-// ---- Spontaner Fall erstellen ----
-async function quickCreateCase() {
-  const titleEl = $("quickCaseTitle");
-  const patientEl = $("quickCasePatient");
-  const posEl = $("quickCasePos");
-  const title = (titleEl?.value || "").trim();
-  if (!title) {
-    alert("Bitte ein Einsatzstichwort eingeben.");
-    titleEl?.focus();
+// ---- Einzelnen Einsatz anlegen ----
+let quickMeldebilder = [];
+
+$("quickCase")?.addEventListener("toggle", async (e) => {
+  const sel = $("quickCaseVorlage");
+  if (!e.target.open || sel.options.length > 1) return;
+  for (const v of await api("/api/generator/vorlagen")) sel.add(new Option(v.titel, v.key));
+});
+
+// Schlagwort und Meldebild passend zur Vorlage vorschlagen
+async function quickCaseSuggest(naechstes = false) {
+  const key = $("quickCaseVorlage").value;
+  $("quickCaseNext").hidden = !key;
+  if (naechstes && quickMeldebilder.length) {
+    const i = quickMeldebilder.indexOf($("quickCaseMeldebild").value);
+    $("quickCaseMeldebild").value = quickMeldebilder[(i + 1) % quickMeldebilder.length];
     return;
   }
-  const lat = $("missionLat")?.value ? parseFloat($("missionLat").value) : null;
-  const lng = $("missionLng")?.value ? parseFloat($("missionLng").value) : null;
+  quickMeldebilder = [];
+  if (!key) { quickVorschlag = null; return; }
+  const v = await api(`/api/generator/meldebild/${key}`);
+  quickVorschlag = v;
+  quickMeldebilder = v.meldebilder;
+  $("quickCaseTitle").value = v.schlagwort;
+  $("quickCaseMeldebild").value = v.meldebild;
+  $("quickCasePatient").value = v.patient;
+}
+let quickVorschlag = null;   // Alter/Geschlecht müssen zum vorgeschlagenen Meldebild passen
 
-  const w3wVal = $("quickCaseW3w")?.value || lastClickedW3w || "";
-  try {
-    const result = await api("/api/cases/spontan", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        schlagwort: title,
-        patient: patientEl?.value || "",
-        lat, lng,
-        w3w: w3wVal,
-      }),
-    });
-    // Felder zurücksetzen
-    titleEl.value = "";
-    if (patientEl) patientEl.value = "";
-    const quickW3w = $("quickCaseW3w");
-    if (quickW3w) { quickW3w.value = ""; quickW3w.placeholder = "///what3words (wird bei Klick ausgefüllt)"; }
-    lastClickedW3w = "";
-    if (posEl) posEl.innerHTML = `✅ <b>${esc(result.id)}</b> erstellt! Klick erneut auf die Karte für nächste Position.`;
-
-    // Geodata neu laden und Karte aktualisieren
-    try {
-      exerciseGeodata = await api("/api/exercise/geodata");
-      refreshExerciseLayer();
-    } catch (_) {}
-    await refreshAll(false);
-  } catch (e) {
-    alert("Fehler: " + (e.message || e));
+async function quickCreateCase() {
+  const title = $("quickCaseTitle").value.trim();
+  if (!title) {
+    alert("Bitte ein Schlagwort eingeben oder eine Vorlage wählen.");
+    $("quickCaseTitle").focus();
+    return;
   }
+  const lat = $("missionLat").value ? parseFloat($("missionLat").value) : null;
+  const lng = $("missionLng").value ? parseFloat($("missionLng").value) : null;
+  if (lat === null || lng === null) {
+    alert("Bitte zuerst auf die Karte klicken, um den Ort zu setzen.");
+    return;
+  }
+  const result = await api("/api/cases/spontan", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      vorlage: $("quickCaseVorlage").value || null,
+      alter: quickVorschlag?.alter, geschlecht: quickVorschlag?.geschlecht,
+      schlagwort: title, meldebild: $("quickCaseMeldebild").value,
+      patient: $("quickCasePatient").value, lat, lng,
+      w3w: $("quickCaseW3w").value || lastClickedW3w || "",
+    }),
+  });
+  for (const id of ["quickCaseVorlage", "quickCaseTitle", "quickCaseMeldebild", "quickCasePatient", "quickCaseW3w", "missionLat", "missionLng"]) $(id).value = "";
+  $("quickCaseNext").hidden = true;
+  quickVorschlag = null; quickMeldebilder = [];
+  lastClickedW3w = "";
+  $("quickCasePos").textContent = `${result.id} ist angelegt. Für den nächsten Einsatz wieder auf die Karte klicken.`;
+  exerciseGeodata = await api("/api/exercise/geodata");
+  refreshExerciseLayer();
+  await refreshAll(false);
 }

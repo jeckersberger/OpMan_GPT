@@ -56,6 +56,31 @@ Die Hauptoberfläche für den Übungsleiter / Einsatzleiter.
 
 ---
 
+### Übung erstellen (`/generator`)
+
+Schlägt eine komplette Übung vor, die danach nur noch angepasst werden muss.
+
+1. Startpunkt auf der Karte setzen, Umkreis (200 m bis 5 km) und Anzahl der Einsätze wählen.
+2. „Einsätze vorschlagen“: OpMan sucht passende Orte in OpenStreetMap (Spielplatz, Bushaltestelle,
+   Supermarkt …) und füllt Schlagwort, Stichwort, Meldebild, Patient, Vitalwerte, ABCDE, SAMPLER und Verlauf aus.
+   Die Einsätze sind als Rundweg ab dem Startpunkt nummeriert.
+3. Einsätze auf der Karte verschieben, Texte ändern, Ort, Meldebild oder Patient neu vorschlagen lassen.
+4. „Übernehmen“ speichert die Fälle. In der Leitstelle lassen sie sich über „Einsätze verschieben“ weiter umsetzen.
+
+Die Ortssuche braucht Internet. Ohne Verbindung liegen die Einsätze an zufälligen Punkten im Umkreis (gelb markiert)
+und müssen von Hand an eine zugängliche Stelle gezogen werden. Ist what3words nicht erreichbar, bekommen die Trupps
+einen Kartenlink.
+
+Die Vorlagen stehen in `fallgenerator.py`. **Medizinische Inhalte vor der Übung fachlich gegenlesen.**
+
+### Einstellungen für die eigene Bereitschaft (`/einstellungen`)
+
+Name der Bereitschaft, Funkrufname der Führungsstelle, Träger für die Datenschutzerklärung und die
+RMI-Codes der Vorlagen. Der PZC-Sollwert ergibt sich aus RMI + Alter + Sichtungskategorie. Bei mehreren Vorlagen
+ist noch kein RMI hinterlegt; bitte mit der Liste des eigenen Rettungsdienstbereichs ergänzen.
+
+---
+
 ### Mobile EVT-App (`/evt`)
 
 Optimiert für Smartphones im Hochformat.

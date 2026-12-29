@@ -50,7 +50,7 @@ unter **Einstellungen → KI-Geschichten**.
 3. „API-Schlüssel erstellen“ (Create API key) wählen. Fragt Google nach einem Projekt, ein neues anlegen.
 4. Den Schlüssel kopieren und in OpMan einfügen. OpMan prüft ihn und speichert ihn in `instance/zugangsdaten.json`.
 
-Ein neuer Schlüssel braucht manchmal eine Minute. Für Programme, die Nutzern in der EU angeboten werden, verlangt Google
+Ein neuer Schlüssel braucht manchmal eine Minute. Ohne Abrechnungskonto ist die Nutzung kostenlos, aber begrenzt. Für Programme, die Nutzern in der EU angeboten werden, verlangt Google
 laut seinen [Bedingungen](https://ai.google.dev/gemini-api/terms) ein Projekt mit Abrechnungskonto. Ein Schlüssel von
 Anthropic (`https://platform.claude.com`) funktioniert auch, OpMan erkennt den Anbieter selbst.
 

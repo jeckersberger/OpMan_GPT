@@ -162,6 +162,9 @@
         page-break-after: always; break-after: page;
         padding: 12mm 14mm;
       }
+      .page:not(.back-page) { padding-top: 9mm; padding-bottom: 8mm; }
+      .section-head { margin-top: 2mm !important; margin-bottom: 1.5mm !important; }
+      .schema-table td { padding-top: 1mm !important; padding-bottom: 1mm !important; }
       /* Lösungen sollen nicht versehentlich am Einsatzort landen */
       body:not(.mit-loesung) .el-page { display: none; }
       @page { size: A4 portrait; margin: 0; }

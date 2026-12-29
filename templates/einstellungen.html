@@ -4,7 +4,7 @@
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <title>Einstellungen – OpMan</title>
-  <link rel="stylesheet" href="/static/styles.css?v=13"/>
+  <link rel="stylesheet" href="/static/styles.css?v=14"/>
   <style>
     main{ flex:1; overflow:auto; }
     form{ max-width:720px; margin:0 auto; padding:28px 20px 60px; }
@@ -43,7 +43,18 @@
     </tbody>
   </table>
   <button class="primary" style="width:auto;margin-top:22px;">Speichern</button>
+
+  <h2>KI-Geschichten</h2>
+  <p>{% if ki_env %}Der Schlüssel kommt aus einer Umgebungsvariable und wird dort geändert.{% elif ki_da %}Ein Schlüssel ist hinterlegt.{% else %}Es ist kein Schlüssel hinterlegt. OpMan nutzt seine eingebauten Vorlagen.{% endif %}</p>
+  {% if not ki_env %}<button type="button" style="width:auto" onclick="zeigeKiDialog()">{{ 'Schlüssel ersetzen' if ki_da else 'Schlüssel einrichten' }}</button>
+  {% if ki_da %}<button type="button" class="quiet danger" style="width:auto" id="kiWeg">Schlüssel entfernen</button>
+  <script>document.getElementById('kiWeg').onclick = async () => {
+    if (!confirm('Schlüssel aus OpMan entfernen?')) return;
+    const r = await fetch('/api/ki-schluessel', { method: 'DELETE' });
+    if (r.ok) location.reload(); else alert('Der Schlüssel konnte nicht entfernt werden.');
+  };</script>{% endif %}{% endif %}
 </form>
 </main>
+{% include '_ki_dialog.html' %}
 </body>
 </html>

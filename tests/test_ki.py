@@ -26,17 +26,20 @@ GESCHICHTE = {
 
 
 class Server(BaseHTTPRequestHandler):
-    status, grund, text, anfragen = 200, "end_turn", "", []
+    status, grund, text, anfragen, roh, folge = 200, "end_turn", "", [], None, []
 
     def do_POST(self):
         Server.anfragen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-        inhalt = {"id": "m", "type": "message", "role": "assistant", "model": ki.MODELL, "stop_reason": Server.grund,
+        inhalt = {"id": "m", "type": "message", "role": "assistant", "model": ki.MODELL_CLAUDE, "stop_reason": Server.grund,
                   "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1},
                   "content": [{"type": "thinking", "thinking": "", "signature": "s"}, {"type": "text", "text": Server.text}]}
         if Server.status != 200:
             inhalt = {"type": "error", "error": {"type": "x", "message": "x"}}
-        roh = json.dumps(inhalt).encode()
-        self.send_response(Server.status)
+        status = Server.folge.pop(0) if Server.folge else Server.status
+        self.close_connection = True
+        roh = json.dumps(Server.roh if Server.roh is not None else inhalt).encode()
+        Server.kopf = dict(self.headers, pfad=self.path)
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(roh)))
         self.end_headers()
@@ -63,7 +66,7 @@ class KI(unittest.TestCase):
     def test_geschichte(self):
         self.fall["patient_alarm"] = "Falscher Name"
         self.fall["besonderheit"] = f"Namensfalle: {self.fall['patient']}"
-        neu = ki.geschichte(self.fall, "k")
+        neu = ki.geschichte(self.fall, "sk-ant-test")
         self.assertEqual(neu["meldebild"], GESCHICHTE["meldebild"])
         self.assertEqual(neu["verlauf"][0]["instruction"], "Sitzt am Boden")
         self.assertIn("Falscher Name", neu["besonderheit"])
@@ -75,7 +78,59 @@ class KI(unittest.TestCase):
                                     (200, "end_turn", "kein json"), (200, "end_turn", "{}")):
             Server.status, Server.grund, Server.text = status, grund, text
             with self.assertRaises(ki.KIFehler):
-                ki.geschichte(self.fall, "k")
+                ki.geschichte(self.fall, "sk-ant-test")
+
+
+class Gemini(unittest.TestCase):
+    def setUp(self):
+        self.srv = HTTPServer(("127.0.0.1", 0), Server)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+        for p in (mock.patch.object(ki, "GEMINI_URL", f"http://127.0.0.1:{self.srv.server_port}/m/"),
+                  mock.patch.object(ki, "WARTEN", (0, 0)),
+                  mock.patch.dict(os.environ, {"NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"})):
+            p.start()
+            self.addCleanup(p.stop)
+        Server.status, Server.anfragen, Server.folge = 200, [], []
+        self.antwort(json.dumps(GESCHICHTE))
+        self.addCleanup(setattr, Server, "roh", None)
+        self.fall = fg.entwurf("brustschmerz", random.Random(1))
+
+    def antwort(self, text, grund="STOP"):
+        Server.roh = {"candidates": [{"finishReason": grund, "content": {"parts": [
+            {"text": "Gedanke", "thought": True}, {"text": text}]}}]}
+
+    def test_geschichte_nach_limit(self):
+        Server.folge = [429, 503]
+        neu = ki.geschichte(self.fall, "AQ.test")
+        self.assertEqual(neu["meldebild"], GESCHICHTE["meldebild"])
+        self.assertEqual(len(Server.anfragen), 3)
+        self.assertEqual(Server.kopf["pfad"], f"/m/{ki.MODELL_GEMINI}:generateContent")
+        self.assertEqual({k.lower(): v for k, v in Server.kopf.items()}["x-goog-api-key"], "AQ.test")
+        self.assertNotIn(self.fall["patient"], json.dumps(Server.anfragen, ensure_ascii=False))
+
+    def fehler(self, teil, **kw):
+        with self.assertRaises(ki.KIFehler) as c:
+            ki.geschichte(self.fall, "AQ.test", **kw)
+        self.assertIn(teil, str(c.exception))
+        self.assertNotIn("AQ.test", str(c.exception))
+
+    def test_fehler(self):
+        self.antwort("{", "MAX_TOKENS")
+        self.fehler("brauchbare")
+        self.antwort("kein json")
+        self.fehler("brauchbare")
+        Server.roh = {"promptFeedback": {"blockReason": "SAFETY"}}
+        self.fehler("brauchbare")
+        Server.roh, Server.status = {"error": {"details": [{"reason": "API_KEY_INVALID"}]}}, 400
+        self.fehler("nicht angenommen")
+        Server.status = 404
+        Server.roh = {}
+        self.fehler("ki_modell")
+        Server.status = 429
+        self.fehler("Limit")
+        self.fehler("ungültig", modell="../x")
 
 
 if __name__ == "__main__":

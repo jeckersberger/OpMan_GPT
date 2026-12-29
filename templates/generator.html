@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <title>Übung erstellen – OpMan</title>
   <link rel="stylesheet" href="/static/lib/leaflet.css"/>
-  <link rel="stylesheet" href="/static/styles.css?v=13"/>
+  <link rel="stylesheet" href="/static/styles.css?v=14"/>
   <style>
     .layout{ grid-template-columns:330px minmax(0,1fr) 400px; }
     fieldset{ border:0; padding:0; margin:0 0 20px; }
@@ -60,7 +60,7 @@
     </fieldset>
     <fieldset>
       <label class="check"><input type="checkbox" id="kiAn" {% if not ki %}disabled{% endif %}/>Geschichten von einer KI schreiben lassen</label>
-      <p class="tiny">{% if ki %}Kostet je Einsatz weniger als einen Cent. Bitte vor der Übung gegenlesen.{% else %}Dafür fehlt der eigene Schlüssel, siehe README, Abschnitt „Geschichten von einer KI“.{% endif %}</p>
+      <p class="tiny">{% if ki %}Kostet je Einsatz weniger als einen Cent. Bitte vor der Übung gegenlesen.{% else %}Dafür fehlt der eigene Schlüssel. <button type="button" class="link" onclick="zeigeKiDialog()">Schlüssel einrichten</button>{% endif %}</p>
     </fieldset>
     <button class="primary" id="btnVorschlag" style="width:100%">Einsätze vorschlagen</button>
   </aside>
@@ -256,5 +256,6 @@ $('btnSpeichern').onclick = e => mitButton(e.target, 'Wird gespeichert …', asy
 window.addEventListener('beforeunload', e => { if (faelle.length) e.preventDefault(); });
 zeichne();
 </script>
+{% include '_ki_dialog.html' %}
 </body>
 </html>

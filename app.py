@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import random
 import subprocess
 import sys
@@ -319,6 +320,25 @@ def _zugangsdaten() -> dict:
     except ValueError as e:
         raise RuntimeError(f"{pfad} ist kein gültiges JSON: {e}") from e
     return {k: str(v).strip() for k, v in daten.items()}
+
+
+def _zugangsdaten_setzen(**neu) -> None:
+    """Ändert einzelne Einträge in zugangsdaten.json, ohne eine halbe Datei zu hinterlassen."""
+    import tempfile
+    _zugangsdaten()                     # legt die Datei an, falls sie fehlt
+    ordner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "instance")
+    pfad = os.path.join(ordner, "zugangsdaten.json")
+    with open(pfad, encoding="utf-8") as f:
+        daten = json.load(f)
+    daten.update(neu)
+    fd, tmp = tempfile.mkstemp(dir=ordner)     # nur für den Besitzer lesbar
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(daten, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, pfad)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 def _start_pin() -> str:
@@ -869,7 +889,7 @@ def create_app():
         geodata = _build_geodata_dict()
         return render_template("index.html",
                                initial_data=dashboard,
-                               initial_geodata=geodata)
+                               initial_geodata=geodata, **_ki_status(fragen=True))
 
     @app.get("/datenschutz")
     def datenschutz():
@@ -1754,7 +1774,7 @@ function show(id){
     @admin_page_required
     def generator_seite():
         cfg = db.session.get(ExerciseConfig, 1)
-        return render_template("generator.html", start=_startpunkt(), radius=cfg.radius_m or 800, ki=bool(_ki_key()),
+        return render_template("generator.html", start=_startpunkt(), radius=cfg.radius_m or 800, ki=bool(_ki_key()), **_ki_status(),
                                vorlagen=fallgenerator.vorlagen_uebersicht(cfg.rmi_overrides))
 
     @app.get("/api/generator/vorlagen")
@@ -1809,9 +1829,40 @@ function show(id){
         if not _ki_key():
             return jsonify({"error": "Es ist kein KI-Schlüssel hinterlegt."}), 400
         try:
-            return jsonify(ki.geschichte(fall, _ki_key()))
+            return jsonify(ki.geschichte(fall, _ki_key(), os.environ.get("KI_MODELL", "").strip() or _zugangsdaten().get("ki_modell", "")))
         except ki.KIFehler as e:
             return jsonify({"error": str(e)}), 502
+
+    def _ki_status(fragen: bool = False) -> dict:
+        """Für den Schlüssel-Dialog. Der Schlüssel selbst geht nie an den Browser."""
+        da = bool(_ki_key())
+        return {"ki_da": da, "ki_env": bool(ki.schluessel()),
+                "ki_fragen": fragen and not da and _zugangsdaten().get("ki_abfrage") != "aus"}
+
+    @app.post("/api/ki-schluessel")
+    @admin_required
+    def ki_schluessel_speichern():
+        data = request.get_json(force=True) or {}
+        try:
+            if data.get("spaeter"):
+                _zugangsdaten_setzen(ki_abfrage="aus")
+                return jsonify({"ok": True})
+            key = str(data.get("schluessel") or "").strip()
+            if not re.fullmatch(r"[\x21-\x7e]{20,300}", key):
+                return jsonify({"error": "Das sieht nicht nach einem vollständigen Schlüssel aus. Bitte noch einmal kopieren."}), 400
+            ki.pruefe(key)
+            _zugangsdaten_setzen(ki_api_key=key)
+        except ki.KIFehler as e:
+            return jsonify({"error": str(e)}), 400
+        except OSError:
+            return jsonify({"error": "instance/zugangsdaten.json ist nicht beschreibbar."}), 500
+        return jsonify({"ok": True})
+
+    @app.delete("/api/ki-schluessel")
+    @admin_required
+    def ki_schluessel_entfernen():
+        _zugangsdaten_setzen(ki_api_key="", ki_abfrage="aus")
+        return jsonify({"ok": True})
 
     @app.post("/api/generator/uebernehmen")
     @admin_required
@@ -1884,7 +1935,7 @@ function show(id){
     @admin_page_required
     def einstellungen():
         cfg = db.session.get(ExerciseConfig, 1)
-        return render_template("einstellungen.html", cfg=cfg, gespeichert="ok" in request.args,
+        return render_template("einstellungen.html", cfg=cfg, gespeichert="ok" in request.args, **_ki_status(),
                                vorlagen=fallgenerator.vorlagen_uebersicht(cfg.rmi_overrides))
 
     @app.post("/einstellungen")

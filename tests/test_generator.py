@@ -1,4 +1,5 @@
 """Start: python -m unittest discover tests  (kein Internet nötig, eigene Datenbank)"""
+import json
 import os
 import random
 import shutil
@@ -123,6 +124,33 @@ class Routen(unittest.TestCase):
 
     def gebiet(self, **k):
         return {"lat": 48.1, "lng": 11.5, "radius": 600, **k}
+
+    def test_ki_schluessel(self):
+        import ki
+        datei = os.path.join(self.tmp, "instance", "zugangsdaten.json")
+        key = "AQ.test-schluessel-1234567890"
+        ohne = {k: "" for k in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY")}
+        with mock.patch.dict(os.environ, ohne), mock.patch.object(ki, "pruefe") as pruefe:
+            vorher = json.load(open(datei))
+            self.assertIn("zeigeKiDialog();\n})", self.c.get("/").text.replace("  ", ""))
+            fremd = self.app.test_client()
+            fremd.post("/api/site-login", json={"user": "test", "pass": "test"})
+            self.assertIn(fremd.post("/api/ki-schluessel", json={"schluessel": key}).status_code, (401, 403))
+            self.assertIn(fremd.delete("/api/ki-schluessel").status_code, (401, 403))
+            self.assertEqual(self.c.post("/api/ki-schluessel", json={"schluessel": "kurz"}).status_code, 400)
+            pruefe.side_effect = ki.KIFehler("nein")
+            self.assertEqual(self.c.post("/api/ki-schluessel", json={"schluessel": key}).status_code, 400)
+            self.assertEqual(json.load(open(datei)), vorher)
+            self.c.post("/api/ki-schluessel", json={"spaeter": True})
+            self.assertNotIn("zeigeKiDialog();\n})", self.c.get("/").text.replace("  ", ""))
+            pruefe.side_effect = None
+            self.assertEqual(self.c.post("/api/ki-schluessel", json={"schluessel": key}).status_code, 200)
+            self.assertEqual(json.load(open(datei)), {**vorher, "ki_abfrage": "aus", "ki_api_key": key})
+            for seite in ("/", "/generator", "/einstellungen"):
+                self.assertNotIn(key, self.c.get(seite).text)
+            self.assertNotIn("disabled/>Geschichten", self.c.get("/generator").text)
+            self.c.delete("/api/ki-schluessel")
+            self.assertEqual(json.load(open(datei))["ki_api_key"], "")
 
     def test_trupps_sehen_keine_positionen_und_loesungen(self):
         t = self.c.post("/api/teams", json={"name": "EVT 9", "lat": 48.1, "lng": 11.5}).json

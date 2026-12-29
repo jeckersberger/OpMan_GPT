@@ -26,7 +26,8 @@ Im Repository stehen keine Zugangsdaten. Beim ersten Start legt OpMan `instance/
 | `site_user`, `site_pass` | Login zur App, auch für die Teilnehmer | `SITE_USER`, `SITE_PASS` |
 | `admin_pin` | PIN für die Leitstelle (4 Ziffern) | `ADMIN_PIN` |
 | `w3w_api_key` | eigener what3words-Key (optional) | `W3W_API_KEY` |
-| `ki_api_key` | eigener Anthropic-Schlüssel für KI-Geschichten (optional) | `ANTHROPIC_API_KEY` |
+| `ki_api_key` | eigener Schlüssel für KI-Geschichten, Google Gemini oder Anthropic (optional) | `GEMINI_API_KEY` oder `ANTHROPIC_API_KEY` |
+| `ki_modell` | anderes KI-Modell als das voreingestellte (optional) | `KI_MODELL` |
 
 Passwort und PIN werden zufällig erzeugt. Nach Änderungen OpMan neu starten. Die PIN aus der Datei gilt nur
 für neue Installationen und als Ersatz der alten Standard-PIN; später lässt sie sich über `ADMIN_PIN` ändern.
@@ -36,12 +37,24 @@ Der Schlüssel für Push-Nachrichten wird je Installation in `instance/vapid_key
 
 ### Geschichten von einer KI (optional)
 
-Ohne Schlüssel nutzt OpMan 15 eingebaute Vorlagen. Mit Schlüssel schreibt Claude Haiku 5.5 zu jedem Einsatz eine
+Ohne Schlüssel nutzt OpMan 15 eingebaute Vorlagen. Mit Schlüssel schreibt eine KI zu jedem Einsatz eine
 eigene Geschichte mit Patientenkarte und Verlauf. Diagnose, SK und PZC bleiben aus der Vorlage.
 
-1. Unter `https://platform.claude.com` ein Konto mit Guthaben anlegen und dort einen API-Schlüssel erzeugen.
-2. Den Schlüssel in `instance/zugangsdaten.json` als `"ki_api_key"` eintragen und OpMan neu starten.
-3. Beim Erstellen einer Übung „Geschichten von einer KI schreiben lassen“ ankreuzen.
+Beim Öffnen der Leitstelle fragt OpMan einmal nach dem Schlüssel. „Ohne KI weiter“ überspringt das; später geht es
+unter **Einstellungen → KI-Geschichten**.
+
+**So bekommst du einen Schlüssel von Google:**
+
+1. `https://aistudio.google.com/apikey` öffnen und mit einem Google-Konto anmelden.
+2. Beim ersten Mal die Nutzungsbedingungen lesen und bestätigen.
+3. „API-Schlüssel erstellen“ (Create API key) wählen. Fragt Google nach einem Projekt, ein neues anlegen.
+4. Den Schlüssel kopieren und in OpMan einfügen. OpMan prüft ihn und speichert ihn in `instance/zugangsdaten.json`.
+
+Ein neuer Schlüssel braucht manchmal eine Minute. Für Programme, die Nutzern in der EU angeboten werden, verlangt Google
+laut seinen [Bedingungen](https://ai.google.dev/gemini-api/terms) ein Projekt mit Abrechnungskonto. Ein Schlüssel von
+Anthropic (`https://platform.claude.com`) funktioniert auch, OpMan erkennt den Anbieter selbst.
+
+Danach beim Erstellen einer Übung „Geschichten von einer KI schreiben lassen“ ankreuzen.
 
 Übertragen werden Vorlage, Alter, Geschlecht und Ortsname des erfundenen Falls, keine Daten der Teilnehmer.
 Die Texte vor der Übung fachlich gegenlesen.

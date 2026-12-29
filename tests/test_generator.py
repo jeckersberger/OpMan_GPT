@@ -125,6 +125,18 @@ class Routen(unittest.TestCase):
     def gebiet(self, **k):
         return {"lat": 48.1, "lng": 11.5, "radius": 600, **k}
 
+    def test_rmi_bleibt_ungeprueft_bis_abgehakt(self):
+        form = {"org_name": "Test", "leitstelle": "Test", "rmi_synkope": "322", "rmi_hitze": "327"}
+        offen = lambda: {v["key"] for v in self.c.get("/api/generator/vorlagen").json if v["ungeprueft"]}  # noqa: E731
+        self.c.post("/einstellungen", data=form)
+        self.assertTrue({"synkope", "hitze"} <= offen())
+        self.c.post("/einstellungen", data={**form, "geprueft_synkope": "on"})
+        self.assertNotIn("synkope", offen())
+        self.c.post("/einstellungen", data=form)      # bleibt geprüft
+        self.assertNotIn("synkope", offen())
+        self.assertIn("hitze", offen())
+        self.c.post("/einstellungen", data={"org_name": "BRK Bereitschaft Feucht", "leitstelle": "Test"})
+
     def test_ki_schluessel(self):
         import ki
         datei = os.path.join(self.tmp, "instance", "zugangsdaten.json")

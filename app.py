@@ -1949,6 +1949,10 @@ function show(id){
         rmi = {}
         for key, v in fallgenerator.VORLAGEN.items():
             wert = f.get(f"rmi_{key}", "").strip()
+            # Ungeprüfte Codes bleiben markiert, bis sie abgehakt oder geändert werden
+            if (wert == fallgenerator.RMI_UNGEPRUEFT.get(key) and key not in (cfg.rmi_overrides or {})
+                    and not f.get(f"geprueft_{key}")):
+                continue
             if wert and wert != v.get("rmi") and len(wert) == 3 and wert.isdigit():
                 rmi[key] = wert
         cfg.rmi_json = json.dumps(rmi) if rmi else None

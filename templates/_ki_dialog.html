@@ -1,17 +1,20 @@
 <div id="kiDialog" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="kiTitel">
   <form class="dialog" id="kiForm">
     <h2 id="kiTitel">Geschichten von einer KI schreiben lassen?</h2>
-    <p class="tiny">Mit einem eigenen Schlüssel erfindet eine KI zu jedem Einsatz eine Geschichte passend zum Ort. Ohne Schlüssel nutzt OpMan seine eingebauten Vorlagen.</p>
+    <p class="tiny">Eine KI erfindet zu jedem Einsatz eine Geschichte passend zum Ort. Ohne sie nutzt OpMan die eingebauten Vorlagen.</p>
     <details {% if not ki_da %}open{% endif %}>
       <summary>So bekommst du einen Schlüssel von Google</summary>
       <ol class="schritte">
         <li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> öffnen und mit einem Google-Konto anmelden.</li>
-        <li>Beim ersten Mal die Nutzungsbedingungen lesen und bestätigen.</li>
-        <li>Auf „API-Schlüssel erstellen“ (Create API key) klicken. Fragt Google nach einem Projekt, ein neues anlegen.</li>
-        <li>Den Schlüssel kopieren und hier einfügen. Ein neuer Schlüssel braucht manchmal eine Minute, bis er funktioniert.</li>
+        <li>Beim ersten Mal die Bedingungen lesen und bestätigen.</li>
+        <li>Auf „API-Schlüssel erstellen“ (Create API key) klicken. Bei Bedarf ein neues Projekt anlegen.</li>
+        <li>Den Schlüssel kopieren und hier einfügen.</li>
       </ol>
-      <p class="tiny">Ohne Abrechnungskonto ist die Nutzung bei Google kostenlos, aber begrenzt. Für Programme, die Nutzern in der EU angeboten werden, verlangt Google ein Projekt mit Abrechnungskonto. Das richtest du dort unter „Billing“ ein. Lies dazu die <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener" style="color:var(--accent)">Bedingungen von Google</a>.</p>
-      <p class="tiny">Den Schlüssel nicht weitergeben und nicht in Chats schicken, sonst können andere auf eure Kosten damit arbeiten. Ein Schlüssel von Anthropic (platform.claude.com) funktioniert auch.</p>
+    </details>
+    <details>
+      <summary>Kosten und Sicherheit</summary>
+      <p class="tiny" style="margin-top:10px">Ohne Abrechnungskonto ist die Nutzung bei Google kostenlos, aber begrenzt. Für Programme, die Nutzern in der EU angeboten werden, verlangt Google ein Abrechnungskonto (<a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener" style="color:var(--accent)">Bedingungen</a>).</p>
+      <p class="tiny">Den Schlüssel nicht weitergeben und nicht in Chats schicken. Ein Schlüssel von Anthropic funktioniert auch.</p>
     </details>
     <label class="field">Schlüssel<input type="password" id="kiKey" autocomplete="off" spellcheck="false" required/></label>
     <p class="warn" id="kiMeldung" role="status" hidden></p>

@@ -32,13 +32,13 @@
     <textarea name="verantwortlich">{{ cfg.verantwortlich or '' }}</textarea></label>
 
   <h2>PZC (IVENA): RMI-Codes der Vorlagen</h2>
-  <p>Der Patientenzuweisungscode (PZC), mit dem Patienten in IVENA angemeldet werden, besteht aus RMI, Alter und Sichtungskategorie, z.B. 211 + 27 + 1 = 211271. Bitte die RMI-Codes mit der IVENA-Liste eures Rettungsdienstbereichs abgleichen. Codes mit „noch prüfen“ stammen aus bundesweiten Listen und sind für Bayern nicht bestätigt; der Hinweis verschwindet nach dem Speichern. Vorlagen ohne Code bekommen keinen PZC-Sollwert.</p>
+  <p>Der Patientenzuweisungscode (PZC), mit dem Patienten in IVENA angemeldet werden, besteht aus RMI, Alter und Sichtungskategorie, z.B. 211 + 27 + 1 = 211271. Bitte die RMI-Codes mit der IVENA-Liste eures Rettungsdienstbereichs abgleichen. Codes mit „noch prüfen“ stammen aus bundesweiten Listen und sind für Bayern nicht bestätigt; hake sie nach dem Abgleich als geprüft ab. Vorlagen ohne Code bekommen keinen PZC-Sollwert.</p>
   <table>
     <thead><tr><th>Vorlage</th><th>SK</th><th>RMI</th></tr></thead>
     <tbody>
     {% for v in vorlagen if not v.kein_transport %}
       <tr><td>{{ v.titel }}</td><td>{{ v.sk }}</td>
-        <td><input name="rmi_{{ v.key }}" value="{{ v.rmi }}" inputmode="numeric" pattern="[0-9]{3}" maxlength="3" title="Drei Ziffern" aria-label="RMI für {{ v.titel }}"/>{% if v.ungeprueft %} <span class="badge">noch prüfen</span>{% endif %}</td></tr>
+        <td><input name="rmi_{{ v.key }}" value="{{ v.rmi }}" inputmode="numeric" pattern="[0-9]{3}" maxlength="3" title="Drei Ziffern" aria-label="RMI für {{ v.titel }}"/>{% if v.ungeprueft %} <span class="badge">noch prüfen</span> <label style="font-size:13px;white-space:nowrap"><input type="checkbox" name="geprueft_{{ v.key }}" style="width:auto"/> geprüft</label>{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>

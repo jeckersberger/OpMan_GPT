@@ -1892,7 +1892,9 @@ async function quickCreateCase() {
   $("quickCaseNext").hidden = true;
   quickVorschlag = null; quickMeldebilder = [];
   lastClickedW3w = "";
-  $("quickCasePos").textContent = `${result.id} ist angelegt. Für den nächsten Einsatz wieder auf die Karte klicken.`;
+  $("quickCasePos").textContent = `${result.id} ist angelegt.`
+    + (result.pzc_vorschlag?.pzc ? ` PZC-Vorschlag ${result.pzc_vorschlag.pzc} (${result.pzc_vorschlag.diagnose}), bitte unter Fälle prüfen.` : "")
+    + " Für den nächsten Einsatz wieder auf die Karte klicken.";
   exerciseGeodata = await api("/api/exercise/geodata");
   refreshExerciseLayer();
   await refreshAll(false);

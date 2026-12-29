@@ -26,12 +26,25 @@ Im Repository stehen keine Zugangsdaten. Beim ersten Start legt OpMan `instance/
 | `site_user`, `site_pass` | Login zur App, auch für die Teilnehmer | `SITE_USER`, `SITE_PASS` |
 | `admin_pin` | PIN für die Leitstelle (4 Ziffern) | `ADMIN_PIN` |
 | `w3w_api_key` | eigener what3words-Key (optional) | `W3W_API_KEY` |
+| `ki_api_key` | eigener Anthropic-Schlüssel für KI-Geschichten (optional) | `ANTHROPIC_API_KEY` |
 
 Passwort und PIN werden zufällig erzeugt. Nach Änderungen OpMan neu starten. Die PIN aus der Datei gilt nur
 für neue Installationen und als Ersatz der alten Standard-PIN; später lässt sie sich über `ADMIN_PIN` ändern.
 Ohne what3words-Key bekommen die Trupps Kartenlinks.
 
 Der Schlüssel für Push-Nachrichten wird je Installation in `instance/vapid_keys.json` erzeugt.
+
+### Geschichten von einer KI (optional)
+
+Ohne Schlüssel nutzt OpMan 15 eingebaute Vorlagen. Mit Schlüssel schreibt Claude Haiku 5.5 zu jedem Einsatz eine
+eigene Geschichte mit Patientenkarte und Verlauf. Diagnose, SK und PZC bleiben aus der Vorlage.
+
+1. Unter `https://platform.claude.com` ein Konto mit Guthaben anlegen und dort einen API-Schlüssel erzeugen.
+2. Den Schlüssel in `instance/zugangsdaten.json` als `"ki_api_key"` eintragen und OpMan neu starten.
+3. Beim Erstellen einer Übung „Geschichten von einer KI schreiben lassen“ ankreuzen.
+
+Übertragen werden Vorlage, Alter, Geschlecht und Ortsname des erfundenen Falls, keine Daten der Teilnehmer.
+Die Texte vor der Übung fachlich gegenlesen.
 
 **Update von einer älteren Version:** Der frühere Standard-Login und die Standard-PIN gelten nicht mehr. Alle Geräte
 müssen sich neu anmelden. Den what3words-Key einmal eintragen und die EVT-App auf den Handys einmal öffnen, damit
@@ -98,7 +111,8 @@ Die Vorlagen stehen in `fallgenerator.py`. **Medizinische Inhalte vor der Übung
 ### Unterlagen drucken (`/unterlagen/leitung`, `/unterlagen/teilnehmer`, `/patientenkarten`)
 
 In der Leitstelle unter „Übung“: Alarmtexte mit Lösungsschlüssel, Teilnehmerblätter je Trupp und Patientenkarten.
-Sie enthalten immer die gerade aktiven Fälle. Die Dateien `FINAL_*.pdf` gehören zur ursprünglichen Übung in
+Sie enthalten immer die gerade aktiven Fälle. Auf den Patientenkarten steht auch der Verlauf; die Lösungsblätter
+werden nur gedruckt, wenn du es dort ankreuzt. Die Dateien `FINAL_*.pdf` gehören zur ursprünglichen Übung in
 Feucht (P1–P6, Stand Februar 2026) und ändern sich nicht mit.
 
 ### Internetzugang ohne Mietserver
@@ -123,7 +137,10 @@ verschlüsselt über Cloudflare, der Anbieter kann sie dort technisch einsehen. 
 
 Name der Bereitschaft, Funkrufname der Führungsstelle, Träger für die Datenschutzerklärung und die
 RMI-Codes der Vorlagen. Der PZC-Sollwert (Patientenzuweisungscode aus IVENA) ergibt sich aus RMI + Alter + Sichtungskategorie. Bei mehreren Vorlagen
-ist noch kein RMI hinterlegt; bitte mit der Liste des eigenen Rettungsdienstbereichs ergänzen.
+ist der RMI als „noch prüfen“ markiert; bitte mit der IVENA-Liste des eigenen Rettungsdienstbereichs abgleichen.
+
+Bei selbst geschriebenen Fällen schlägt OpMan RMI, SK und PZC aus Schlagwort, Meldebild, Szenario und Befund vor
+(feste Stichwortregeln in `fallgenerator.py`). Der Vorschlag muss kontrolliert werden.
 
 ---
 

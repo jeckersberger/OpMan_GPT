@@ -30,6 +30,7 @@ from flask import Flask, render_template, request, jsonify, redirect, make_respo
 from sqlalchemy import text
 from models import db, Team, Mission, Assignment, CaseDoc, CaseEvtResult, RadioLogEntry, ExerciseConfig, PushSubscription, CaseDefinition, CaseProgressStep
 import fallgenerator
+import ki
 import tunnel
 
 # ── SocketIO: Optionaler Import (graceful fallback) ──
@@ -173,6 +174,10 @@ def _w3w_key() -> str:
     return os.environ.get("W3W_API_KEY", "").strip() or _zugangsdaten().get("w3w_api_key", "")
 
 
+def _ki_key() -> str:
+    return ki.schluessel(_zugangsdaten().get("ki_api_key", ""))
+
+
 W3W_CACHE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "instance", "w3w_cache.json")
 STARTPUNKT_W3W = "dulden.ausgehend.erscheinende"
 
@@ -306,7 +311,7 @@ def _zugangsdaten() -> dict:
             pin = f"{_sec.randbelow(10000):04d}"
         # Ohne leicht verwechselbare Zeichen, weil Teilnehmer das Passwort am Handy abtippen
         pw = "-".join("".join(_sec.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(4)) for _ in range(3))
-        return json.dumps({"site_user": "brk", "site_pass": pw, "admin_pin": pin, "w3w_api_key": ""}, indent=2)
+        return json.dumps({"site_user": "brk", "site_pass": pw, "admin_pin": pin, "w3w_api_key": "", "ki_api_key": ""}, indent=2)
 
     pfad = os.path.join(os.path.dirname(os.path.abspath(__file__)), "instance", "zugangsdaten.json")
     try:
@@ -1749,7 +1754,7 @@ function show(id){
     @admin_page_required
     def generator_seite():
         cfg = db.session.get(ExerciseConfig, 1)
-        return render_template("generator.html", start=_startpunkt(), radius=cfg.radius_m or 800,
+        return render_template("generator.html", start=_startpunkt(), radius=cfg.radius_m or 800, ki=bool(_ki_key()),
                                vorlagen=fallgenerator.vorlagen_uebersicht(cfg.rmi_overrides))
 
     @app.get("/api/generator/vorlagen")
@@ -1793,6 +1798,20 @@ function show(id){
             anzahl, data.get("vorlagen") or [], pois, lat, lng, radius,
             namensfalle=bool(data.get("namensfalle")), rmi_overrides=cfg.rmi_overrides, belegt=belegt)
         return jsonify({"faelle": faelle, "pois": pois, "hinweis": hinweis})
+
+    @app.post("/api/generator/geschichte")
+    @admin_required
+    def generator_geschichte():
+        """Lässt die KI zu einem Entwurf eine eigene Geschichte schreiben (braucht einen API-Schlüssel)."""
+        fall = (request.get_json(force=True) or {}).get("fall")
+        if not isinstance(fall, dict) or fall.get("vorlage") not in fallgenerator.VORLAGEN:
+            return jsonify({"error": "Unbekannte Vorlage"}), 400
+        if not _ki_key():
+            return jsonify({"error": "Es ist kein KI-Schlüssel hinterlegt."}), 400
+        try:
+            return jsonify(ki.geschichte(fall, _ki_key()))
+        except ki.KIFehler as e:
+            return jsonify({"error": str(e)}), 502
 
     @app.post("/api/generator/uebernehmen")
     @admin_required
@@ -2108,6 +2127,16 @@ function show(id){
         return (CaseDefinition.query.filter(CaseDefinition.active == True)  # noqa: E712
                 .order_by(CaseDefinition.sort_order, CaseDefinition.id).all())
 
+    def _verlauf(cases) -> dict:
+        """Verlaufskarten je Fall für den Druck."""
+        ids = [c.id for c in cases]
+        out: dict[str, list] = {i: [] for i in ids}
+        for st in (CaseProgressStep.query.filter(CaseProgressStep.case_id.in_(ids))
+                   .order_by(CaseProgressStep.delay_minutes, CaseProgressStep.sort_order)):
+            out[st.case_id].append({"min": st.delay_minutes, "text": st.instruction,
+                                    "vitals": json.loads(st.vitals_change or "{}")})
+        return out
+
     def _buchstabiere(name: str) -> str:
         import unicodedata
         name = name.upper()                      # macht aus ß bereits SS
@@ -2160,14 +2189,14 @@ function show(id){
     def patientenkarten():
         from datetime import date
         cases = _aktive_faelle()
-        return render_template("patientenkarten.html", cases=cases, today=date.today().isoformat())
+        return render_template("patientenkarten.html", cases=cases, verlauf=_verlauf(cases), today=date.today().isoformat())
 
     @app.get("/patientenkarten/<string:case_id>")
     @admin_page_required
     def patientenkarte_single(case_id):
         from datetime import date
         cd = db.get_or_404(CaseDefinition, case_id)
-        return render_template("patientenkarten.html", cases=[cd], today=date.today().isoformat())
+        return render_template("patientenkarten.html", cases=[cd], verlauf=_verlauf([cd]), today=date.today().isoformat())
 
     # ---------------------------
     # Teams
@@ -2724,6 +2753,17 @@ function show(id){
     # ---------------------------
     # Spontane Fälle (Ad-hoc während der Übung)
     # ---------------------------
+    @app.post("/api/generator/pzc-vorschlag")
+    @admin_required
+    def pzc_vorschlag():
+        """RMI, SK und PZC aus der Geschichte ableiten; null, wenn nichts erkannt wird."""
+        data = request.get_json(force=True)
+        alter = data.get("alter")
+        cfg = db.session.get(ExerciseConfig, 1)
+        return jsonify(fallgenerator.diagnose_vorschlag(
+            str(data.get("text") or "")[:5000], alter if isinstance(alter, int) else None,
+            cfg.rmi_overrides if cfg else {}))
+
     @app.post("/api/cases/spontan")
     @admin_required
     def create_spontan_case():
@@ -2751,6 +2791,13 @@ function show(id){
         if not fall.get("schlagwort"):
             return jsonify({"error": "schlagwort is required"}), 400
         fall.setdefault("patient", "Unbekannt")
+        erkannt = None
+        if not data.get("vorlage"):          # frei geschrieben: PZC aus der Geschichte ableiten
+            cfg = db.session.get(ExerciseConfig, 1)
+            erkannt = fallgenerator.diagnose_vorschlag(
+                f"{fall['schlagwort']}. {fall.get('meldebild', '')}", None, cfg.rmi_overrides if cfg else {})
+            if erkannt:
+                fall.update(alter=erkannt["alter"], rmi_soll=erkannt["rmi"], sk_soll=erkannt["sk"], pzc_soll=erkannt["pzc"])
         fall["lat"], fall["lng"] = data.get("lat"), data.get("lng")
 
         new_id = _naechste_id("S")
@@ -2766,6 +2813,7 @@ function show(id){
         return jsonify({
             "ok": True,
             "id": new_id,
+            "pzc_vorschlag": erkannt,
             "schlagwort": cd.schlagwort,
             "patient": cd.patient,
             "lat": cd.lat,

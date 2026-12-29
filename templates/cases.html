@@ -254,6 +254,10 @@
       <!-- Auswertung -->
       <div class="section">
         <div class="section-title">Auswertungsfelder</div>
+        <div style="display:flex;gap:.6rem;align-items:center;margin-bottom:.6rem;flex-wrap:wrap;">
+          <button type="button" class="btn btn-ghost" onclick="pzcAusGeschichte()">PZC aus der Geschichte vorschlagen</button>
+          <span id="pzcGrund" class="mini" role="status" style="flex:1;min-width:220px"></span>
+        </div>
         <div class="field-grid cols3">
           <label>RMI-Soll
             <input type="text" name="rmi_soll" value="{{ cd.rmi_soll or '' }}" placeholder="z.B. 211" oninput="derivePzc()">
@@ -474,6 +478,24 @@ function derivePzc() {
   pzcEl.value = nums.map(n => rmi + ls + n).join(',');
   hint.style.color = 'var(--green)';
   hint.textContent = `RMI ${rmi} + Alter ${ls} + SK ${nums.join('/')}`;
+}
+
+/* ── RMI, SK und PZC aus Schlagwort, Meldebild, Szenario und Befund ableiten ── */
+async function pzcAusGeschichte() {
+  const feld = n => document.querySelector(`[name="${n}"]`), grund = document.getElementById('pzcGrund');
+  const alter = parseInt(feld('alter').value, 10);
+  const r = await fetch('/api/generator/pzc-vorschlag', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: ['schlagwort', 'szenario', 'meldebild', 'befund'].map(n => feld(n).value).join('. '), alter: isNaN(alter) ? null : alter }) });
+  const v = r.ok ? await r.json() : null;
+  if (!v) { grund.textContent = 'In der Geschichte war keine bekannte Diagnose zu erkennen. Bitte RMI und SK selbst eintragen.'; return; }
+  feld('rmi_soll').value = v.rmi; feld('sk_soll').value = v.sk;
+  if (isNaN(alter) && v.alter !== null) feld('alter').value = v.alter;
+  feld('pzc_soll').value = v.pzc; derivePzc();
+  grund.textContent = `${v.diagnose}, erkannt an: ${v.erkannt.join(', ') || 'Kombination im Text'}.`
+    + (v.rmi ? '' : ' Für diese Diagnose ist kein RMI hinterlegt.')
+    + (v.ungeprueft ? ' Der RMI ist für Bayern noch nicht geprüft.' : '')
+    + (v.auch_moeglich.length ? ' Auch möglich: ' + v.auch_moeglich.map(a => `${a.diagnose} (${a.rmi || 'ohne RMI'})`).join(', ') + '.' : '')
+    + ' Bitte kontrollieren.';
 }
 
 /* ── Meldebild vorschlagen ── */

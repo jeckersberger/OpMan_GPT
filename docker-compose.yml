@@ -17,6 +17,7 @@ services:
       SITE_PASS: "${SITE_PASS:-}"
       ADMIN_PIN: "${ADMIN_PIN:-}"
       W3W_API_KEY: "${W3W_API_KEY:-}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
 
       # Anzahl gunicorn-Worker (Faustregel: 2 × CPU-Kerne + 1)
       GUNICORN_WORKERS: "${GUNICORN_WORKERS:-2}"

@@ -26,6 +26,7 @@
     .pages-wrap { padding: 1.5rem; display: flex; flex-direction: column; gap: 2rem; align-items: center; }
 
     /* ── Druckseite ── */
+    *, *::before, *::after { box-sizing: border-box; }
     .page {
       width: 210mm;
       min-height: 297mm;
@@ -156,11 +157,13 @@
       .screen-bar { display: none !important; }
       .pages-wrap { gap: 0; }
       .page {
-        width: 100%; min-height: 100vh; box-shadow: none; border: 0.5pt solid #bbb;
+        width: 210mm; min-height: 296mm; box-shadow: none; border: 0.5pt solid #bbb;
         border-radius: 0;
         page-break-after: always; break-after: page;
         padding: 12mm 14mm;
       }
+      /* Lösungen sollen nicht versehentlich am Einsatzort landen */
+      body:not(.mit-loesung) .el-page { display: none; }
       @page { size: A4 portrait; margin: 0; }
     }
   </style>
@@ -170,6 +173,7 @@
 <div class="screen-bar">
   <div class="brand">🖨 Patientenkarten – Druckansicht</div>
   <button onclick="window.print()">🖨 Drucken / Als PDF speichern</button>
+  <label style="font-size:.85rem;"><input type="checkbox" onchange="document.body.classList.toggle('mit-loesung', this.checked)"/> Lösungsblätter mitdrucken</label>
   <a href="/cases">← Fallverwaltung</a>
   <a href="/">← Einsatzleiter</a>
 </div>
@@ -190,11 +194,6 @@
     </div>
     <div class="uebung-badge">ÜBUNG</div>
   </div>
-  {% if cd.szenario %}
-  <div class="card-subtitle">Szenario: {{ cd.szenario }}</div>
-  {% elif cd.schlagwort %}
-  <div class="card-subtitle">Szenario: {{ cd.schlagwort }}</div>
-  {% endif %}
 
   {% if cd.kein_transport %}
   <div class="special-box">
@@ -286,6 +285,20 @@
   </div>
   {% endif %}
 
+  {% if verlauf[cd.id] %}
+  <div style="break-inside:avoid;">
+    <div class="section-head">Verlauf (Minuten nach eurem Eintreffen)</div>
+    <table class="schema-table">
+      {% for s in verlauf[cd.id] %}
+      <tr>
+        <td class="label-cell">{{ 'sofort' if s.min == 0 else 'nach %d Min.'|format(s.min) }}</td>
+        <td class="content-cell">{{ s.text }}{% if s.vitals %} <strong>{% for k, w in s.vitals.items() %}{{ k }} {{ w }}{{ ', ' if not loop.last }}{% endfor %}</strong>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endif %}
+
   <div class="card-footer">
     <span>Interne Übungsunterlage – Patientenkarte {{ cd.id }} – Stand: {{ today }}</span>
     <span>Seite {{ loop.index * 2 - 1 }}</span>
@@ -302,18 +315,20 @@
     Hinweis: Keine Gefahr. Es handelt sich nicht um einen echten Notfall.<br>
     In einem echten Notfall: 112
   </div>
-  <div class="card-footer" style="width:100%;position:absolute;bottom:12mm;left:14mm;right:14mm;">
+  <div class="card-footer" style="position:absolute;bottom:12mm;left:14mm;right:14mm;">
     <span>{{ org_name }} - Patientensteckkarten</span>
     <span>Seite {{ loop.index * 2 }}</span>
   </div>
 </div>
 
 {# ── EL-BLATT (nur für Übungsleitung, nicht auslegen) ── #}
-{% if cd.besonderheit or (cd.pzc_soll and cd.pzc_soll != '—') or cd.rmi_soll or cd.sk_soll or cd.abcd_soll or cd.w3w_alarm or cd.patient_alarm %}
+{% if cd.szenario or cd.besonderheit or (cd.pzc_soll and cd.pzc_soll != '—') or cd.rmi_soll or cd.sk_soll or cd.abcd_soll or cd.w3w_alarm or cd.patient_alarm %}
 <div class="page el-page">
   <div class="el-header">NUR FÜR ÜBUNGSLEITUNG</div>
   <div class="el-subtitle">⚠ Nicht auslegen – nicht an Teilnehmer ausgeben! ⚠</div>
   <div class="el-case-id">Interne Hinweise – Patientenkarte {{ cd.id }}</div>
+
+  {% if cd.szenario %}<p style="margin-bottom:4mm;"><strong>Szenario:</strong> {{ cd.szenario }}</p>{% endif %}
 
   {# Lösungsschlüssel #}
   {% if (cd.pzc_soll and cd.pzc_soll != '—') or cd.rmi_soll or cd.sk_soll or cd.abcd_soll %}

@@ -46,6 +46,32 @@ class Logik(unittest.TestCase):
             if v.get("sk") == "1":
                 self.assertEqual(set(v["abcd_soll"]), set("ABCD"), key)
 
+    def test_pzc_aus_geschichte(self):
+        for text, rmi, sk in (
+            ("Mann, 62 Jahre, Druck auf der Brust, blass, ansprechbar", "331", "2"),
+            ("Mann, spricht plötzlich verwaschen, Gesicht hängt einseitig", "421", "1"),
+            ("Vom Fahrrad gestürzt, Unterarm geschwollen, keine Atemnot", "272", "3"),
+            ("Radfahrer von PKW erfasst, schwer verletzt, Kopf blutet", "211", "1"),
+            ("Fußgänger angefahren, schwer verletzt, starke Schmerzen im Bauch", "212", "1"),
+            ("Frau nach Wespenstich, Atemnot und Quaddeln", "321", "1"),
+            ("COPD bekannt, starke Atemnot, SpO2 84%", "312", "1"),
+            ("Kein Brustschmerz, keine Atemnot, kurz bewusstlos, jetzt wieder wach", "322", "3"),
+            ("Verwirrt und zittrig, schwitzt stark. Diabetes bekannt.", "393", "2"),
+            ("Panikattacke, atmet hektisch, Hände verkrampft", "", "3"),
+        ):
+            v = fg.diagnose_vorschlag(text, 40)
+            self.assertEqual((v["rmi"], v["sk"]), (rmi, sk), (text, v))
+        self.assertIsNone(fg.diagnose_vorschlag("Katze auf dem Baum"))
+        self.assertEqual(fg.diagnose_vorschlag("Frau, ca. 55 J., Brustschmerz")["pzc"], "331552")
+
+    def test_vorlagen_werden_erkannt(self):
+        """Schlagwort, Szenario und Befund jeder Vorlage führen zum RMI der Vorlage."""
+        for key, v in fg.VORLAGEN.items():
+            if v.get("kein_transport"):
+                continue
+            text = ". ".join([v["schlagwort"], v["szenario"], *v["befund"]])
+            self.assertEqual((fg.diagnose_vorschlag(text) or {}).get("rmi"), fg._rmi(key), key)
+
     def test_pois_filtern(self):
         la, ln = START
         pois = fg.pois_aus_overpass(osm(
@@ -201,6 +227,7 @@ class Routen(unittest.TestCase):
         for cid in ids:
             for seite in (leitung, teilnehmer, karten):
                 self.assertIn(cid, seite)
+        self.assertIn(faelle[0]["verlauf"][0]["instruction"], karten)
         self.assertNotIn("Lennart Voigt", leitung + karten)       # ausgeblendeter Fall
         falle = next(f for f in faelle if f["patient_alarm"])
         self.assertIn(f"Patient: {falle['patient_alarm']}", leitung)
@@ -213,6 +240,11 @@ class Routen(unittest.TestCase):
         self.assertEqual(r.status_code, 201)
         meta = self.c.get("/api/cases/all").json[r.json["id"]]
         self.assertEqual((meta["pzc_soll"], meta["geschlecht"], meta["meldebild"]), ("331602", "w", "Frau, ca. 60 J."))
+
+    def test_freier_einsatz_bekommt_pzc(self):
+        r = self.c.post("/api/cases/spontan", json={"schlagwort": "Brustschmerz", "meldebild": "Mann, ca. 55 J., blass", "lat": 48.1, "lng": 11.5})
+        self.assertEqual(r.json["pzc_vorschlag"]["pzc"], "331552")
+        self.assertEqual(self.c.get("/api/cases/all").json[r.json["id"]]["pzc_soll"], "331552")
 
     def test_ungueltige_eingaben(self):
         for body in (self.gebiet(anzahl=0), self.gebiet(radius=99999), {"lat": "x", "lng": 1}, self.gebiet(anzahl="abc")):

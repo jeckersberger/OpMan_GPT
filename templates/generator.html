@@ -58,6 +58,10 @@
       <label class="check"><input type="checkbox" id="namensfalle"/>Namensfalle in einem Einsatz</label>
       <p class="tiny">Der alarmierte Name ist falsch und muss über Funk korrigiert werden.</p>
     </fieldset>
+    <fieldset>
+      <label class="check"><input type="checkbox" id="kiAn" {% if not ki %}disabled{% endif %}/>Geschichten von einer KI schreiben lassen</label>
+      <p class="tiny">{% if ki %}Kostet je Einsatz weniger als einen Cent. Bitte vor der Übung gegenlesen.{% else %}Dafür fehlt der eigene Schlüssel, siehe README, Abschnitt „Geschichten von einer KI“.{% endif %}</p>
+    </fieldset>
     <button class="primary" id="btnVorschlag" style="width:100%">Einsätze vorschlagen</button>
   </aside>
 
@@ -150,11 +154,29 @@ $('btnVorschlag').onclick = e => mitButton(e.target, 'Suche passende Orte …', 
   const d = await post('/api/generator/vorschlag', { ...gebiet(), anzahl: +$('anzahl').value, vorlagen: gewaehlt(), namensfalle: $('namensfalle').checked });
   faelle = d.faelle; setzePois(d.pois); zeichne();
   const ohne = faelle.filter(f => f.ort_quelle === 'zufall').length;
-  hinweis([d.hinweis, ohne && `${ohne} ${ohne === 1 ? 'Einsatz liegt' : 'Einsätze liegen'} an einem zufälligen Punkt (gelb). Bitte an eine zugängliche Stelle ziehen.`].filter(Boolean).join(' '));
+  const kiText = $('kiAn').checked ? await kiFuerAlle(e.target) : '';
+  hinweis([kiText, d.hinweis, ohne && `${ohne} ${ohne === 1 ? 'Einsatz liegt' : 'Einsätze liegen'} an einem zufälligen Punkt (gelb). Bitte an eine zugängliche Stelle ziehen.`].filter(Boolean).join(' '));
 });
+/* ── Geschichten von der KI ── */
+async function kiGeschichte(f) { const ki_ort = f.ort_name; Object.assign(f, await post('/api/generator/geschichte', { fall: f }), { ki_ort }); }
+async function kiFuerAlle(btn) {
+  const offen = [...faelle]; let fertig = 0, fehler = '';
+  const arbeiten = async () => {
+    while (offen.length && !fehler) {
+      const f = offen.shift();
+      try { await kiGeschichte(f); fertig++; } catch (e) { fehler = e.message; }
+      btn.textContent = `Geschichte ${Math.min(fertig + 1, faelle.length)} von ${faelle.length} …`;
+    }
+  };
+  await Promise.all([arbeiten(), arbeiten(), arbeiten()]);
+  zeichne();
+  return fehler ? `${fehler} ${faelle.length - fertig} von ${faelle.length} Einsätzen behalten den Text der Vorlage.`
+    : 'Die Geschichten hat eine KI geschrieben. Bitte vor der Übung gegenlesen, auch die Patientenkarten.';
+}
 $('btnHinzu').onclick = e => mitButton(e.target, 'Suche …', async () => {
   if (faelle.length >= 20) throw new Error('Mehr als 20 Einsätze pro Übung sind nicht vorgesehen.');
   const d = await post('/api/generator/vorschlag', { ...gebiet(), anzahl: 1, vorlagen: [$('neuVorlage').value], belegt: faelle.map(f => [f.lat, f.lng]) });
+  if ($('kiAn').checked) await kiGeschichte(d.faelle[0]);
   faelle.push(d.faelle[0]); hinweis(d.hinweis); setzePois(d.pois); zeichne();
 });
 async function neuerPatient(i) {
@@ -205,8 +227,8 @@ function zeichne() {
         <select data-f="stichwort" aria-label="Stichwort">${['RD 1', 'RD 2'].map(s => `<option ${s === f.stichwort ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
       <textarea data-f="meldebild" aria-label="Meldebild">${esc(f.meldebild)}</textarea>
       <div class="row"><input data-f="ort_name" value="${esc(f.ort_name)}" maxlength="160" placeholder="Ort beschreiben" aria-label="Ort"/><button data-a="ort">Anderer Ort</button></div>
-      <div class="mini">${esc(f.patient)}, ${f.alter} J.${f.patient_alarm ? ` (alarmiert als ${esc(f.patient_alarm)})` : ''} · PZC ${esc(f.pzc_soll || '–')}</div>
-      <div class="row fuss"><button class="quiet" data-a="meldebild">Anderes Meldebild</button><button class="quiet" data-a="patient">Neuer Patient</button><button class="quiet danger" data-a="weg" style="margin-left:auto">Entfernen</button></div>
+      <div class="mini">${esc(f.patient)}, ${f.alter} J.${f.patient_alarm ? ` (alarmiert als ${esc(f.patient_alarm)})` : ''} · PZC ${esc(f.pzc_soll || '–')}${f.von_ki ? ' · KI-Text' : ''}</div>${f.von_ki && f.ki_ort !== f.ort_name ? '<div class="mini" style="color:var(--yellow)">Der Ort ist neu, die Geschichte passt vielleicht nicht mehr. „KI-Geschichte“ schreibt sie um.</div>' : ''}
+      <div class="row fuss">${f.von_ki ? '' : '<button class="quiet" data-a="meldebild">Anderes Meldebild</button>'}{% if ki %}<button class="quiet" data-a="ki">KI-Geschichte</button>{% endif %}<button class="quiet" data-a="patient">Neuer Patient</button><button class="quiet danger" data-a="weg" style="margin-left:auto">Entfernen</button></div>
     </article>`).join('');
 }
 $('liste').oninput = e => {
@@ -219,6 +241,7 @@ $('liste').onclick = async e => {
   if (a === 'meldebild') f.meldebild = f.meldebilder[(f.meldebilder.indexOf(f.meldebild) + 1) % f.meldebilder.length];
   if (a === 'ort') andererOrt(i);
   if (a === 'weg') faelle.splice(i, 1);
+  if (a === 'ki') return mitButton(e.target, 'Schreibt …', async () => { await kiGeschichte(f); hinweis(''); zeichne(); });
   if (a === 'patient') { try { await neuerPatient(i); } catch (err) { return hinweis(err.message); } }
   zeichne();
 };

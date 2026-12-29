@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import math
 import random
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -297,13 +298,25 @@ VORLAGEN: dict[str, dict] = {
 }
 
 
+# RMI aus der bundesweiten Liste (Wikipedia „Rückmeldezahl“; 361 und 393 auch in der PZC-Liste
+# Berlin/Brandenburg/Sachsen-Anhalt). Für Bayern nicht bestätigt, deshalb in den Einstellungen markiert.
+# Hyperventilation: kein Code gefunden, bleibt leer.
+RMI_UNGEPRUEFT = {"krampfanfall": "411", "unterzucker": "393", "allergie": "321",
+                  "hitze": "327", "synkope": "322", "alkohol": "361"}
+
+
+def _rmi(key: str, overrides: dict | None = None) -> str:
+    return (overrides or {}).get(key) or VORLAGEN[key].get("rmi") or RMI_UNGEPRUEFT.get(key, "")
+
+
 def vorlagen_uebersicht(rmi_overrides: dict | None = None) -> list[dict]:
     """Kurzliste für die Oberfläche."""
     rmi_overrides = rmi_overrides or {}
     return [{
         "key": k, "titel": v["titel"], "kategorie": v["kategorie"],
         "schlagwort": v["schlagwort"], "stichwort": v["stichwort"],
-        "rmi": rmi_overrides.get(k) or v.get("rmi", ""), "sk": v.get("sk", ""),
+        "rmi": _rmi(k, rmi_overrides), "sk": v.get("sk", ""),
+        "ungeprueft": k in RMI_UNGEPRUEFT and not rmi_overrides.get(k),
         "kein_transport": bool(v.get("kein_transport")),
     } for k, v in VORLAGEN.items()]
 
@@ -319,6 +332,69 @@ def pzc_soll(rmi: str | None, alter: int | None, sk: str | None) -> str | None:
     else:
         stufen = [s.strip() for s in sk.replace("/", ",").split(",") if s.strip().isdigit()]
     return ",".join(f"{rmi}{alter:02d}{s}" for s in stufen) or None
+
+
+# Diagnose aus freiem Text: (Bezeichnung, Vorlage oder fester RMI, Standard-SK, Suchmuster).
+# Spezielles steht vor Allgemeinem, bei gleicher Trefferzahl gewinnt der frühere Eintrag.
+_DIAGNOSEN = [
+    ("Schwer verletzt mit Kopfverletzung", "schwerer_unfall", "1",
+     r"(?=.*(?:schwer verletzt|polytrauma|überrollt|eingeklemmt))(?=.*(?:kopf|sht|helm|bewusstlos|kaum ansprechbar|reagiert verzögert))"),
+    ("Schwer verletzt ohne Kopfverletzung", "212", "1", r"schwer verletzt|polytrauma|überrollt|eingeklemmt"),
+    ("Schenkelhals / Hüfte", "huefte", "2", r"hüfte|schenkelhals|bein[^.]{0,30}(?:verdreht|verkürzt)"),
+    ("Kopfverletzung, offen", "221", "2", r"offene[sr]? (?:sht|schädel)|schädelbruch"),
+    ("Kopfverletzung, geschlossen", "kopfverletzung", "2", r"kopfverletzung|platzwunde[^.]{0,20}kopf|auf den kopf|gehirnerschütterung|\bsht\b"),
+    ("Fraktur Arm/Bein, offen", "271", "2", r"offene[rn]? (?:bruch|fraktur|unterschenkel|unterarm)|knochen (?:sichtbar|ragt)"),
+    ("Fraktur Arm/Bein, geschlossen", "handgelenk", "3",
+     r"handgelenk|unterarm|(?:arm|bein|sprunggelenk|knöchel|hand)[^.]{0,30}(?:gebrochen|bruch|fraktur|schwellung|geschwollen|nicht bewegen)|fraktur|knochenbruch"),
+    ("Schlaganfall", "schlaganfall", "1", r"schlaganfall|gesicht hängt|mundwinkel|halbseit|lähmung|(?:spricht|sprache|redet)[^.]{0,25}(?:verwaschen|undeutlich|unverständlich)|sprachstörung"),
+    ("Krampfanfall", "krampfanfall", "2", r"krampfanfall|krampft|epilep|zuckt am ganzen"),
+    ("Unterzuckerung", "unterzucker", "2", r"unterzucker|hypoglyk|diabet[^.]*(?:verwirrt|zittrig|schwitz)|(?:verwirrt|zittrig|schwitz)[^.]*\.?[^.]*diabet"),
+    ("Allergische Reaktion", "allergie", "1", r"allergische reaktion|anaphyla|(?:wespen|bienen|insekten)stich|quaddeln|engegefühl im hals"),
+    ("Hitzeerschöpfung", "hitze", "3", r"hitzschlag|hitzeersch|sonnenstich|(?:hitze|sonne)[^.]*(?:schwindel|schwach|übel|kreislauf)"),
+    ("Alkohol", "alkohol", "2", r"alkohol|betrunken|volltrunken|(?:wodka|schnaps|bier)[^.]*(?:schläfrig|bewusstlos|erbroch)"),
+    ("Hyperventilation", "hyperventilation", "3", r"hyperventil|panikattacke|hände (?:ver)?krampf|atmet (?:sehr )?(?:schnell|hektisch)"),
+    ("Brustschmerz", "brustschmerz", "2", r"brustschmerz|thoraxschmerz|herzinfarkt|\bacs\b|(?:druck|schmerz\w*|enge)[^.]{0,20}brust|fasst sich an die brust"),
+    ("Atemnot (Asthma/COPD)", "atemnot", "2", r"atemnot|asthma|copd|bekommt (?:schlecht|keine) luft|pfeifende atmung|lungenkrankheit"),
+    ("Kollaps (Synkope)", "synkope", "3", r"kollaps|kollabiert|synkope|ohnmacht|ohnmächtig|umgekippt|kurz (?:bewusstlos|weggetreten)|zusammengesackt"),
+]
+_VERNEINT = re.compile(r"\b(?:kein\w*|ohne|nie)\s+(?:\w+\s+(?:oder|und)\s+)?\w+|\bnicht (?:bewusstlos|verletzt|gestürzt)\w*", re.I)
+_SK1 = re.compile(r"schwer verletzt|nicht ansprechbar|kaum ansprechbar|reagiert nicht|bewusstlos(?!,? (?:gewesen|jetzt|wieder))|reanim|"
+                  r"starke blutung|blutet stark|schockig|lebensgefahr|spo2[^0-9]{0,4}[5-8]\d", re.I)
+_SK3 = re.compile(r"leicht verletzt|leichte (?:schmerzen|beschwerden)|geht (?:ihm|ihr) (?:wieder )?gut", re.I)
+
+
+def alter_aus_text(text: str) -> int | None:
+    m = re.search(r"(?<!\d)(\d{1,2})\s*(?:J\b|Jahre|jährig|-jährig)", text)
+    return int(m[1]) if m else None
+
+
+def diagnose_vorschlag(text: str, alter: int | None = None, rmi_overrides: dict | None = None) -> dict | None:
+    """RMI, SK und PZC passend zur Geschichte. Feste Stichwortregeln, kein medizinisches Urteil."""
+    klar = re.sub(r"\s+", " ", _VERNEINT.sub(" ", text or "")).lower()
+    treffer = []
+    for name, ziel, sk, muster in _DIAGNOSEN:
+        funde = {m[0].strip() for m in re.finditer(muster, klar)}
+        if funde:
+            # Schwere Verletzungen gehen einzelnen Teilbefunden vor
+            punkte = len(funde) + {"schwerer_unfall": 200, "212": 100}.get(ziel, 0)
+            treffer.append((punkte, name, ziel, sk, sorted(f for f in funde if f)))
+    if not treffer:
+        return None
+    treffer.sort(key=lambda t: -t[0])       # stabil: Reihenfolge der Liste bleibt bei Gleichstand
+
+    def rmi(ziel):
+        return _rmi(ziel, rmi_overrides) if ziel in VORLAGEN else ziel
+
+    _, name, ziel, sk, funde = treffer[0]
+    if _SK1.search(klar) and not re.search(r"kurz bewusstlos", klar):
+        sk = "1"
+    elif _SK3.search(klar):
+        sk = "3"
+    alter = alter if alter is not None else alter_aus_text(text)
+    return {"diagnose": name, "rmi": rmi(ziel), "sk": sk, "alter": alter,
+            "pzc": pzc_soll(rmi(ziel), alter, sk) or "", "erkannt": funde,
+            "ungeprueft": ziel in RMI_UNGEPRUEFT and not (rmi_overrides or {}).get(ziel),
+            "auch_moeglich": [{"diagnose": n, "rmi": rmi(z)} for _, n, z, _, _ in treffer[1:3]]}
 
 
 def _wuerfle_vitals(vorgabe: dict, rng: random.Random) -> dict:
@@ -353,7 +429,7 @@ def entwurf(key: str, rng: random.Random, rmi_overrides: dict | None = None,
     }
     meldebilder = [t.format(**worte) for t in v["meldebilder"]]
     rng.shuffle(meldebilder)
-    rmi = (rmi_overrides or {}).get(key) or v.get("rmi")
+    rmi = "" if v.get("kein_transport") else _rmi(key, rmi_overrides)
     return {
         "vorlage": key, "titel": v["titel"], "schlagwort": v["schlagwort"], "stichwort": v["stichwort"],
         "meldebild": meldebilder[0], "meldebilder": meldebilder, "szenario": v["szenario"],

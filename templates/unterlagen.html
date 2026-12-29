@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>{{ 'Unterlagen Übungsleitung' if art == 'leitung' else 'Teilnehmerunterlagen' }} – {{ org_name }}</title>
+<style>
+  body{ font:10pt/1.4 "Segoe UI",Arial,sans-serif; background:#0e1319; color:#111; margin:0; }
+  .bar{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:10px 16px; background:#171e27; color:#e8ecf2; font-size:14px; }
+  .bar b{ margin-right:auto; }
+  .bar a,.bar button{ color:#e8ecf2; background:transparent; border:1px solid #2b3542; border-radius:7px; padding:7px 12px; font:inherit; text-decoration:none; cursor:pointer; }
+  .bar button{ background:#5b9dff; border-color:#5b9dff; color:#06122a; font-weight:650; }
+  .page{ box-sizing:border-box; width:210mm; min-height:296mm; max-width:100%; margin:20px auto; padding:13mm 14mm; background:#fff; }
+  .kopf{ display:flex; justify-content:space-between; gap:8mm; border-bottom:1.5pt solid #111; padding-bottom:2mm; margin-bottom:4mm; font-size:9pt; }
+  .kopf strong{ font-size:14pt; line-height:1.2; }
+  .kopf div:last-child{ text-align:right; }
+  h2{ font-size:11.5pt; margin:5mm 0 1.5mm; break-after:avoid; } p{ margin:0 0 2mm; } ul{ margin:0; padding-left:5mm; }
+  table{ width:100%; border-collapse:collapse; } th,td{ text-align:left; vertical-align:top; border:.5pt solid #999; padding:1.3mm 2mm; }
+  th{ background:#eee; font-size:9pt; } tr,.block{ break-inside:avoid; }
+  .w3w{ white-space:nowrap; } .klein{ font-size:8.5pt; color:#333; }
+  .zwei{ display:grid; grid-template-columns:1fr 1fr; gap:0 8mm; } .leer td{ height:8.5mm; } .qr{ width:27mm; height:27mm; display:block; }
+  .alpha{ columns:5; column-gap:4mm; font-size:9pt; } .hinweis{ border:1pt solid #111; padding:2mm 3mm; margin:3mm 0; break-inside:avoid; }
+  @media print{ body{ background:#fff; } .bar{ display:none; } .page{ margin:0; width:auto; min-height:0; padding:0; break-after:page; } .page:last-child{ break-after:auto; } @page{ size:A4; margin:13mm 14mm; } }
+</style>
+</head>
+<body>
+{% set start_text = '///' ~ startpunkt.w3w if startpunkt.w3w else '%.5f, %.5f'|format(startpunkt.lat, startpunkt.lng) %}
+{% macro status() %}
+<table class="klein"><tr><th>Status</th><th>Bedeutung (Ansage)</th></tr>
+{% for n, t in [(0,'Dringender Sprechwunsch'),(1,'Frei auf Funk'),(2,'Frei auf Wache'),(3,'Einsatz übernommen, unterwegs (zu Fuß)'),(4,'Einsatzstelle erreicht'),(5,'Sprechwunsch'),(6,'Nicht einsatzbereit'),(7,'Transport (simuliert)'),(8,'Zielklinik erreicht (simuliert)')] %}
+<tr><td>{{ n }}</td><td>{{ t }}</td></tr>{% endfor %}</table>
+{% endmacro %}
+{% macro alphabet_block() %}
+<h2>Buchstabieren</h2><div class="alpha">{% for b, w in alphabet.items() %}<b>{{ b }}</b> {{ w }}<br/>{% endfor %}</div>
+<p class="klein" style="margin-top:1.5mm">Umlaute als AE, OE, UE und ß als SS buchstabieren.</p>
+{% endmacro %}
+<div class="bar">
+  <b>{{ 'Unterlagen Übungsleitung' if art == 'leitung' else 'Teilnehmerunterlagen' }}</b>
+  <a href="/">Leitstelle</a><a href="/unterlagen/leitung">Übungsleitung</a><a href="/unterlagen/teilnehmer">Teilnehmer</a><a href="/patientenkarten">Patientenkarten</a>
+  <button onclick="window.print()">Drucken oder als PDF speichern</button>
+</div>
+
+{% if art == 'leitung' %}
+<section class="page">
+  <div class="kopf"><div><strong>Spickzettel Übungsleitung</strong><br/>{{ org_name }}</div><div>Stand {{ today }}<br/>Start: {{ start_text }}</div></div>
+  <p>Nicht an Teilnehmende ausgeben. Rufnamen: <b>{{ leitstelle }}</b> und {{ trupps | join(', ') }}. Geübt wird das Funken, die Qualifikation der Trupps spielt für die Alarmierung keine Rolle.</p>
+  {% if not faelle %}<p>Es gibt keine aktiven Fälle.</p>{% endif %}
+  {% if faelle %}
+  <h2>Alarmtexte zum Vorlesen</h2>
+  <table><tr><th>Fall</th><th>Text</th></tr>
+  {% for f in faelle %}<tr><td><b>{{ f.cd.id }}</b></td><td>{{ f.alarm }}</td></tr>{% endfor %}</table>
+  <h2>Lösungsschlüssel</h2>
+  <table class="klein"><tr><th>Fall</th><th>Patient</th><th>Fundort</th><th>RMI</th><th>SK</th><th>PZC (IVENA)</th><th>ABCD</th></tr>
+  {% for f in faelle %}{% set c = f.cd %}{% set ab = c.abcd_soll or {} %}
+  <tr><td><b>{{ c.id }}</b></td><td>{{ c.patient or '–' }}, {{ c.alter if c.alter is not none else '–' }} J.</td><td>{{ f.fundort }}</td><td>{{ c.rmi_soll or '–' }}</td><td>{{ c.sk_soll or '–' }}</td>
+    <td>{{ 'kein Transport' if c.kein_transport else (c.pzc_soll or '–') | replace(',', ', ') }}</td><td>{% if ab.A %}{{ ab.A }}-{{ ab.B }}-{{ ab.C }}-{{ ab.D }}{% else %}–{% endif %}</td></tr>{% endfor %}</table>
+  <h2>Hinweise je Fall</h2>
+  {% for f in faelle %}{% set c = f.cd %}<div class="block"><p><b>{{ c.id }}:</b> {{ c.besonderheit or 'Keine Besonderheit.' }}
+    {% if c.patient_alarm %}<br/><b>Namensfalle:</b> alarmiert als {{ c.patient_alarm }}, richtig ist {{ c.patient }}. Nachname buchstabiert: {{ f.buchstabiert }}.{% endif %}
+    {% if c.w3w_alarm %}<br/><b>Adressfalle:</b> Die richtige Adresse {{ c.w3w }} erst durchgeben, wenn der Trupp „keine Lage“ meldet.{% endif %}</p></div>{% endfor %}
+  {% endif %}
+  <div class="block"><h2>Funksprüche der Trupps</h2>
+  <ul><li>Sprechwunsch: „{{ leitstelle }} von EVT __, Status 5, kommen.“ (dringend: Status 0)</li>
+    <li>Anmeldung: „{{ leitstelle }} von EVT __: 1 Patient, männlich/weiblich, Alter __, PZC __, Zielklinik __, Eintreffzeit __, kommen.“ Bei SK 1 zusätzlich das ABCD-Schema.</li>
+    <li>Lagemeldung: „{{ leitstelle }} von EVT __: Lagemeldung. Lage __, Anzahl Patienten __, Gefahren __, Nachforderung __, kommen.“</li></ul></div>
+  <div class="block"><h2>Statusansagen</h2>{{ status() }}</div>
+  <div class="block">{{ alphabet_block() }}</div>
+</section>
+{% else %}
+{% for t in trupps %}
+<section class="page">
+  <div class="kopf"><div><strong>Teilnehmerunterlagen {{ t }}</strong><br/>{{ org_name }}</div><div>Stand {{ today }}<br/>Start: {{ start_text }}</div></div>
+  <div class="hinweis"><b>Keine Statustasten am Funkgerät drücken.</b> Statusmeldungen gebt ihr mündlich per Funkspruch durch.</div>
+  <div class="zwei">
+    <div><p>Regelfunkgruppe: ______________________</p><h2>Eure Aufgabe</h2>
+      <ul><li>Ihr seid zu Fuß unterwegs und bekommt Einsätze über Funk von <b>{{ leitstelle }}</b>.</li>
+        <li>Geübt wird das Funken: Lage melden, nachfordern, Klinik wählen und anmelden. Die Alarmierung richtet sich nicht nach eurer Qualifikation.</li>
+        <li>Den Patienten müsst ihr nicht versorgen. Besprecht die Versorgung im Team.</li>
+        <li>Kurz funken: Rufname, Status, Inhalt.</li></ul>
+      <p style="margin-top:2mm">„{{ leitstelle }} von {{ t }}, Status __, kommen.“</p></div>
+    <div><p>Bettenkanal: ______________________</p><h2>Ort finden</h2>
+      <ul><li>what3words nennt einen Ort mit genau drei Wörtern: ///wort1.wort2.wort3</li>
+        <li>Wörter langsam sprechen, zweimal nennen und bei Zweifel buchstabieren lassen.</li>
+        <li>Der Weg zum Einsatzort steht auch in der EVT-App.</li></ul>
+      <h2>PZC (IVENA)</h2><ul><li>RMI (3 Stellen) + Alter (2) + SK (1), z.B. 211 + 27 + 1 = 211271</li><li>Nur bei Transport: RMI suchen, Klinik wählen, PZC melden.</li></ul></div>
+  </div>
+  <div class="zwei" style="margin-top:4mm"><div>{{ status() }}</div>
+    <div class="zwei"><div class="klein"><img class="qr" src="{{ qr[t] }}" alt="QR-Code zur EVT-App"/>EVT-App für {{ t }}</div><div class="klein"><img class="qr" src="{{ qr_pzc }}" alt="QR-Code zur PZC-Suche"/>pzc-suche.de</div></div></div>
+  {{ alphabet_block() }}
+</section>
+<section class="page">
+  <div class="kopf"><div><strong>Einsätze {{ t }}</strong><br/>{{ org_name }}</div><div>Start: {{ start_text }}</div></div>
+  <table class="leer"><tr><th style="width:14mm">Einsatz</th><th>Ort / what3words</th><th style="width:45mm">Patient</th><th style="width:27mm">PZC</th><th style="width:35mm">Zielklinik</th></tr>
+  {% for f in faelle %}<tr><td><b>{{ f.cd.id }}</b></td><td></td><td></td><td></td><td></td></tr>{% endfor %}</table>
+  <h2>Schockraum-Kriterien (Mittelfranken, Kurzfassung)</h2>
+  <table class="klein"><tr><th>Schockraum A: gestörte Vitalwerte</th><th>Schockraum B: potenziell schwer verletzt, stabil</th></tr>
+  <tr><td><ul><li>Atemwegssicherung oder SpO₂ unter 90 %</li><li>AF unter 10 oder über 29/min</li><li>systolischer RR unter 90 mmHg</li><li>GCS 12 oder weniger</li><li>instabiles Becken oder instabiler Thorax</li><li>penetrierend an Rumpf/Hals, proximale Amputation</li></ul></td>
+    <td><ul><li>Sturz über 3 m</li><li>VU mit Ejektion</li><li>VU und Fraktur langer Röhrenknochen</li><li>mindestens 2 Körperregionen verletzt</li><li>SHT und GCS 14 oder weniger</li><li>ältere Menschen großzügig bewerten</li></ul></td></tr></table>
+  <p class="klein" style="margin-top:1.5mm">RMI: Schockraum A mit SHT 211, A ohne SHT 212, Schockraum B 213. In anderen Rettungsdienstbereichen können andere Vorgaben gelten.</p>
+  <h2>Notizen</h2>
+</section>
+{% endfor %}
+{% endif %}
+</body>
+</html>

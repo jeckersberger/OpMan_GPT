@@ -95,6 +95,12 @@ einen Kartenlink.
 
 Die Vorlagen stehen in `fallgenerator.py`. **Medizinische Inhalte vor der Übung fachlich gegenlesen.**
 
+### Unterlagen drucken (`/unterlagen/leitung`, `/unterlagen/teilnehmer`, `/patientenkarten`)
+
+In der Leitstelle unter „Übung“: Alarmtexte mit Lösungsschlüssel, Teilnehmerblätter je Trupp und Patientenkarten.
+Sie enthalten immer die gerade aktiven Fälle. Die Dateien `FINAL_*.pdf` gehören zur ursprünglichen Übung in
+Feucht (P1–P6, Stand Februar 2026) und ändern sich nicht mit.
+
 ### Einstellungen für die eigene Bereitschaft (`/einstellungen`)
 
 Name der Bereitschaft, Funkrufname der Führungsstelle, Träger für die Datenschutzerklärung und die

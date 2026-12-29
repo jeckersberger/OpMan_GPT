@@ -216,7 +216,10 @@
             <div class="w3w-blank">///__________.__________.__________ </div>
             {% if cd.w3w %}
             <div class="w3w-real">{{ cd.w3w }}</div>
+            {% elif cd.lat is not none and cd.lng is not none %}
+            <div class="w3w-real">{{ '%.5f, %.5f'|format(cd.lat, cd.lng) }}</div>
             {% endif %}
+            {% if cd.ort_name %}<div>{{ cd.ort_name }}</div>{% endif %}
           </td>
         </tr>
       </table>

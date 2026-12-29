@@ -161,6 +161,22 @@ class Routen(unittest.TestCase):
         self.assertIn(self.c.post("/api/assignments", json={"team_id": t["id"], "mission_id": m["id"]}).status_code, (200, 201))
         self.assertEqual(self.c.get(f"/api/evt-status/{t['name']}").json["case_meta"]["meldebild"], "Eigenes Meldebild")
 
+    def test_unterlagen_passen_zur_uebung(self):
+        r = self.c.post("/api/generator/vorschlag", json=self.gebiet(anzahl=2, namensfalle=True))
+        faelle = r.json["faelle"]
+        ids = self.c.post("/api/generator/uebernehmen", json=self.gebiet(faelle=faelle)).json["ids"]
+        leitung = self.c.get("/unterlagen/leitung").get_data(as_text=True)
+        teilnehmer = self.c.get("/unterlagen/teilnehmer").get_data(as_text=True)
+        karten = self.c.get("/patientenkarten").get_data(as_text=True)
+        for cid in ids:
+            for seite in (leitung, teilnehmer, karten):
+                self.assertIn(cid, seite)
+        self.assertNotIn("Lennart Voigt", leitung + karten)       # ausgeblendeter Fall
+        falle = next(f for f in faelle if f["patient_alarm"])
+        self.assertIn(f"Patient: {falle['patient_alarm']}", leitung)
+        self.assertNotIn(falle["patient"], teilnehmer)            # keine Lösungen für Teilnehmer
+        self.assertNotIn(falle["patient_alarm"], teilnehmer)
+
     def test_spontanfall_aus_vorlage(self):
         r = self.c.post("/api/cases/spontan", json={"vorlage": "brustschmerz", "alter": 60, "geschlecht": "w",
                                                     "meldebild": "Frau, ca. 60 J.", "lat": 48.1, "lng": 11.5})

@@ -2018,11 +2018,68 @@ function show(id){
         except Exception as e:
             return jsonify({"error": str(e)}), 500
 
+    # ---------------------------
+    # Druckunterlagen zur aktuellen Übung
+    # ---------------------------
+    BUCHSTABIER = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", (
+        "Anton Berta Cäsar Dora Emil Friedrich Gustav Heinrich Ida Julius Kaufmann Ludwig Martha Nordpol "
+        "Otto Paula Quelle Richard Samuel Theodor Ulrich Viktor Wilhelm Xanthippe Ypsilon Zeppelin").split()))
+
+    def _aktive_faelle():
+        return (CaseDefinition.query.filter(CaseDefinition.active == True)  # noqa: E712
+                .order_by(CaseDefinition.sort_order, CaseDefinition.id).all())
+
+    def _buchstabiere(name: str) -> str:
+        import unicodedata
+        name = name.upper()                      # macht aus ß bereits SS
+        for a, b in (("Ä", "AE"), ("Ö", "OE"), ("Ü", "UE")):
+            name = name.replace(a, b)
+        name = unicodedata.normalize("NFKD", name)
+        return ", ".join(BUCHSTABIER[c] for c in name if c in BUCHSTABIER)
+
+    def _fundort(cd) -> str:
+        koord = f"{cd.lat:.5f}, {cd.lng:.5f}" if cd.lat is not None and cd.lng is not None else ""
+        return ", ".join(filter(None, [cd.ort_name, cd.w3w or koord])) or "–"
+
+    def _alarmtext(cd, leitstelle: str) -> str:
+        """Wie im Funkprotokoll: bei Namens- und Adressfallen bewusst die falsche Angabe."""
+        teile = [f"{leitstelle} an EVT __: Einsatz {cd.id}.",
+                 ", ".join(filter(None, [cd.stichwort, cd.schlagwort])) + ".",
+                 cd.meldebild or "",
+                 f"Einsatzort: {cd.w3w_alarm or _fundort(cd)}.",
+                 f"Patient: {cd.patient_alarm or cd.patient or 'unbekannt'}"
+                 + (f", {cd.alter} Jahre" if cd.alter is not None else "") + ". Ende."]
+        return " ".join(t for t in teile if t)
+
+    def _qr_datauri(url: str) -> str:
+        import io
+        import qrcode
+        import qrcode.image.svg
+        buf = io.BytesIO()
+        qrcode.make(url, image_factory=qrcode.image.svg.SvgPathImage, border=1).save(buf)
+        return "data:image/svg+xml;base64," + base64.b64encode(buf.getvalue()).decode()
+
+    @app.get("/unterlagen/<any(leitung, teilnehmer):art>")
+    @admin_page_required
+    def unterlagen(art):
+        from datetime import date
+        cfg = db.session.get(ExerciseConfig, 1)
+        trupps = [f"EVT {i}" for i in range(1, (cfg.evt_count or 6) + 1)]
+        faelle = [{"cd": cd, "alarm": _alarmtext(cd, cfg.leitstelle), "fundort": _fundort(cd),
+                   "buchstabiert": _buchstabiere((cd.patient or "").split(" ")[-1])} for cd in _aktive_faelle()]
+        qr = {}
+        if art == "teilnehmer":
+            base = _resolve_base_url()
+            qr = {t: _qr_datauri(f"{base}/evt?team={urllib.parse.quote(t)}") for t in trupps}
+        return render_template("unterlagen.html", art=art, faelle=faelle, trupps=trupps, qr=qr,
+                               qr_pzc=_qr_datauri("https://www.pzc-suche.de/redirect.php"),
+                               alphabet=BUCHSTABIER, startpunkt=_startpunkt(), today=date.today().strftime("%d.%m.%Y"))
+
     @app.get("/patientenkarten")
     @admin_page_required
     def patientenkarten():
         from datetime import date
-        cases = CaseDefinition.query.order_by(CaseDefinition.sort_order, CaseDefinition.id).all()
+        cases = _aktive_faelle()
         return render_template("patientenkarten.html", cases=cases, today=date.today().isoformat())
 
     @app.get("/patientenkarten/<string:case_id>")

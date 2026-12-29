@@ -21,6 +21,7 @@ def _ensure_package(import_name: str, pip_spec: str) -> None:
 
 _ensure_package("qrcode", "qrcode[svg]")
 _ensure_package("flask_socketio", "flask-socketio")
+import time
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -29,6 +30,7 @@ from flask import Flask, render_template, request, jsonify, redirect, make_respo
 from sqlalchemy import text
 from models import db, Team, Mission, Assignment, CaseDoc, CaseEvtResult, RadioLogEntry, ExerciseConfig, PushSubscription, CaseDefinition, CaseProgressStep
 import fallgenerator
+import tunnel
 
 # ── SocketIO: Optionaler Import (graceful fallback) ──
 _HAS_SOCKETIO = False
@@ -610,14 +612,40 @@ def create_app():
             return f(*args, **kwargs)
         return wrapper
 
+    # Sperre gegen Durchprobieren, wichtig sobald OpMan über das Internet erreichbar ist
+    _fehlversuche: dict[str, list[float]] = {}
+    _MAX_FEHLER, _SPERRZEIT = 10, 600
+
+    def _absender() -> str:
+        ip = request.remote_addr or "?"
+        if ip in ("127.0.0.1", "::1"):       # Tunnel oder nginx auf demselben Rechner
+            ip = request.headers.get("Cf-Connecting-Ip") or request.headers.get("X-Real-IP") or ip
+        return ip
+
+    def _gesperrt():
+        """Antwort 429, wenn dieser Absender zu oft falsch lag, sonst None."""
+        jetzt = time.time()
+        for ip in [k for k, v in _fehlversuche.items() if jetzt - v[-1] > _SPERRZEIT]:
+            _fehlversuche.pop(ip, None)
+        frisch = [t for t in _fehlversuche.get(_absender(), []) if jetzt - t < _SPERRZEIT]
+        if len(frisch) < _MAX_FEHLER:
+            return None
+        return jsonify({"ok": False, "error": "Zu viele Fehlversuche. Bitte in 10 Minuten noch einmal versuchen."}), 429
+
+    def _fehlversuch():
+        _fehlversuche.setdefault(_absender(), []).append(time.time())
+
     @app.post("/api/site-login")
     def site_login():
+        if (sperre := _gesperrt()) is not None:
+            return sperre
         """Prüft Site-Zugangsdaten und setzt ein Cookie."""
         data = request.get_json(force=True)
         user = str(data.get("user", "")).strip()
         pw = str(data.get("pass", "")).strip()
         if not (hmac.compare_digest(user.encode(), _SITE_USER.encode())
                 and hmac.compare_digest(pw.encode(), _SITE_PASS.encode())):
+            _fehlversuch()
             return jsonify({"ok": False, "error": "Falsche Zugangsdaten"}), 403
         token = _make_site_token()
         resp = make_response(jsonify({"ok": True}))
@@ -707,11 +735,14 @@ def create_app():
     @app.post("/api/auth/verify-pin")
     def verify_pin():
         """Prüft die PIN und setzt ein Admin-Cookie."""
+        if (sperre := _gesperrt()) is not None:
+            return sperre
         data = request.get_json(force=True)
         pin = str(data.get("pin", "")).strip()
         cfg = db.session.get(ExerciseConfig, 1)
         correct = cfg.admin_pin if cfg else ""
         if not correct or not hmac.compare_digest(pin.encode(), correct.encode()):
+            _fehlversuch()
             return jsonify({"ok": False, "error": "Falsche PIN"}), 403
         token = _make_admin_token(pin)
         resp = make_response(jsonify({"ok": True}))
@@ -846,6 +877,9 @@ def create_app():
 
     def _resolve_base_url() -> str:
         """Zentrale URL-Auflösung: DB-Override > ENV BASE_URL > Auto-Detect LAN-IP."""
+        # 0. Laufender Internetzugang geht vor, sonst zeigen die QR-Codes ins WLAN
+        if tunnel.url():
+            return tunnel.url()
         # 1. DB-Override (über QR-Setup Modal gesetzt)
         cfg = db.session.get(ExerciseConfig, 1)
         if cfg and cfg.base_url:
@@ -870,6 +904,27 @@ def create_app():
             return f"http://{lan_ip}:5080"
         return f"{proto}://{lan_ip}:5000"
 
+    @app.get("/api/tunnel")
+    @admin_required
+    def tunnel_status():
+        return jsonify(tunnel.status())
+
+    @app.post("/api/tunnel/start")
+    @admin_required
+    def tunnel_start():
+        # Das frühere Standard-Passwort steht im Git-Verlauf eines öffentlichen Repositorys
+        alt = hashlib.sha256(_SITE_PASS.encode()).hexdigest().startswith("fab5157a7f6e17fc")
+        if len(_SITE_PASS) < 8 or alt:
+            return jsonify({"error": "Das Passwort ist für den Internetzugang zu unsicher. Bitte SITE_PASS bzw. site_pass "
+                                     "in instance/zugangsdaten.json ändern (mindestens 8 Zeichen) und OpMan neu starten."}), 400
+        return jsonify(tunnel.start(int(request.environ.get("SERVER_PORT") or 5000)))
+
+    @app.post("/api/tunnel/stop")
+    @admin_required
+    def tunnel_stop():
+        tunnel.stop()
+        return jsonify(tunnel.status())
+
     @app.get("/api/server-info")
     def server_info():
         """Gibt die Base-URL und EVT-URL zurück (für Handy-QR-Code)."""
@@ -887,9 +942,11 @@ def create_app():
             "port": 5000,
             "base_url": base,
             "evt_url":  f"{base}/evt",
+            "internet": bool(tunnel.url()),
         })
 
     @app.get("/api/test-internet")
+    @admin_required
     def test_internet():
         """Quick connectivity check: tries to reach api.what3words.com directly."""
         import time
@@ -920,9 +977,23 @@ def create_app():
         ok = results["direct"]["ok"] or results["proxy"]["ok"]
         return jsonify({"internet": ok, "results": results})
 
+    def _fuer_trupp(meta: dict | None) -> dict | None:
+        """Nur was ein Trupp zum Einsatz wissen darf, keine Lösungen."""
+        erlaubt = ("id", "schlagwort", "stichwort", "meldebild", "ort_name", "patient", "patient_alarm",
+                   "alter", "geschlecht", "w3w", "w3w_alarm", "lat", "lng")
+        return {k: meta[k] for k in erlaubt if k in meta} if meta else None
+
+    def _team_json(team, **kw) -> dict:
+        """GPS-Positionen bekommt nur, wer die PIN der Leitstelle hat."""
+        d = serialize_team(team, **kw)
+        if not _check_admin():
+            for k in ("lat", "lng", "gps_updated_at"):
+                d.pop(k)
+        return d
+
     @app.get("/evt")
     def evt_mobile():
-        return render_template("evt.html", cases=_cases_dict(),
+        return render_template("evt.html", cases={k: {} for k in _cases_dict()},
                                startpunkt=_startpunkt())
 
     @app.get("/beobachter")
@@ -1018,9 +1089,9 @@ def create_app():
         # pending_alarm: Alarm ausgelöst, aber S3 noch nicht bestätigt
         _pa = bool(active_doc and active_doc.alarm_time and not active_doc.status3_time)
         return jsonify({
-            "team": serialize_team(team, pending_alarm=_pa) if team else None,
+            "team": _team_json(team, pending_alarm=_pa) if team else None,
             "case": serialize_casedoc(active_doc) if active_doc else None,
-            "case_meta": case_meta,
+            "case_meta": _fuer_trupp(case_meta),
         })
 
     # ---------------------------
@@ -1124,6 +1195,7 @@ def create_app():
     # CaseEvtResult API
     # ---------------------------
     @app.get("/api/case_evt_results")
+    @admin_required
     def list_case_evt_results():
         results = CaseEvtResult.query.order_by(CaseEvtResult.case_id, CaseEvtResult.evt_name).all()
         return jsonify([serialize_evt_result(r) for r in results])
@@ -1280,6 +1352,7 @@ def create_app():
         return result
 
     @app.get("/api/exercise/geodata")
+    @admin_required
     def exercise_geodata():
         return jsonify(_build_geodata_dict())
 
@@ -1320,6 +1393,7 @@ def create_app():
         return jsonify({"ok": True, "resolved": resolved, "failed": failed, "diag": diag})
 
     @app.get("/api/exercise/reverse-w3w")
+    @admin_required
     def exercise_reverse_w3w():
         """Reverse geocode GPS coordinates to a what3words address."""
         lat = request.args.get("lat", type=float)
@@ -1425,6 +1499,7 @@ function show(id){
     # Exercise Config
     # ---------------------------
     @app.get("/api/exercise/config")
+    @admin_required
     def get_exercise_config():
         cfg = db.session.get(ExerciseConfig, 1)
         return jsonify({"evt_count": cfg.evt_count if cfg else 6,
@@ -1552,6 +1627,7 @@ function show(id){
         })
 
     @app.get("/api/update/check")
+    @admin_required
     def update_check():
         """Prüft ob Updates verfügbar sind (git fetch + log)."""
         import subprocess
@@ -1934,11 +2010,13 @@ function show(id){
         db.session.add(cd)
 
     @app.get("/api/cases/meta")
+    @admin_required
     def cases_meta():
         """Liefert nur AKTIVE Cases – für Protokoll und Karten-Anzeige."""
         return jsonify(_cases_dict(active_only=True))
 
     @app.get("/api/cases/all")
+    @admin_required
     def cases_all():
         """Liefert alle Cases inkl. inaktiver – für die EL-Sidebar."""
         return jsonify(_cases_dict(active_only=False))
@@ -1955,6 +2033,7 @@ function show(id){
         return jsonify({"id": cd.id, "active": cd.active})
 
     @app.get("/api/cases/export")
+    @admin_required
     def cases_export():
         cases = CaseDefinition.query.filter(
             CaseDefinition.spontan == False  # noqa: E712
@@ -2072,7 +2151,8 @@ function show(id){
             base = _resolve_base_url()
             qr = {t: _qr_datauri(f"{base}/evt?team={urllib.parse.quote(t)}") for t in trupps}
         return render_template("unterlagen.html", art=art, faelle=faelle, trupps=trupps, qr=qr,
-                               qr_pzc=_qr_datauri("https://www.pzc-suche.de/redirect.php"),
+                               zugang={"user": _SITE_USER, "pass": _SITE_PASS} if art == "teilnehmer" else None,
+                               internet=bool(tunnel.url()), qr_pzc=_qr_datauri("https://www.pzc-suche.de/redirect.php"),
                                alphabet=BUCHSTABIER, startpunkt=_startpunkt(), today=date.today().strftime("%d.%m.%Y"))
 
     @app.get("/patientenkarten")
@@ -2093,6 +2173,7 @@ function show(id){
     # Teams
     # ---------------------------
     @app.get("/api/teams")
+    @admin_required
     def list_teams():
         teams = Team.query.order_by(Team.updated_at.desc()).all()
         # Alarmierte aber noch nicht quittierte Teams (alarm_time gesetzt, status3_time noch nicht)
@@ -2113,6 +2194,7 @@ function show(id){
         return jsonify(result)
 
     @app.get("/api/teams/available")
+    @admin_required
     def list_available_teams():
         q = Team.query.filter(Team.availability == "verfügbar")
         if DISPATCHABLE_RADIO_STATUSES is not None:
@@ -2287,7 +2369,7 @@ function show(id){
         team.updated_at = _utcnow()
         db.session.commit()
         _emit_refresh("dashboard")
-        return jsonify(serialize_team(team, include_missions=True))
+        return jsonify(_team_json(team, include_missions=True))
 
     @app.post("/api/teams/<int:team_id>/quittieren")
     def quittieren_team(team_id: int):
@@ -2337,7 +2419,7 @@ function show(id){
         ))
         db.session.commit()
         _emit_refresh("dashboard")
-        return jsonify(serialize_team(team, include_missions=True))
+        return jsonify(_team_json(team, include_missions=True))
 
     @app.delete("/api/teams/<int:team_id>")
     @admin_required
@@ -2480,6 +2562,7 @@ function show(id){
     # Missions
     # ---------------------------
     @app.get("/api/missions")
+    @admin_required
     def list_missions():
         missions = Mission.query.order_by(Mission.updated_at.desc()).all()
         return jsonify([serialize_mission(m, include_teams=True) for m in missions])
@@ -2550,6 +2633,7 @@ function show(id){
     # Assignments (Team <-> Mission)
     # ---------------------------
     @app.get("/api/assignments")
+    @admin_required
     def list_assignments():
         assigns = Assignment.query.order_by(Assignment.created_at.desc()).all()
         return jsonify([serialize_assignment(a) for a in assigns])
@@ -3240,6 +3324,7 @@ function show(id){
     # Case Progress Steps (Verlaufskarten)
     # ---------------------------
     @app.get("/api/cases/<case_id>/progress")
+    @admin_required
     def list_progress_steps(case_id: str):
         """Liste aller Verlaufskartenschritte für einen Fall."""
         steps = CaseProgressStep.query.filter_by(case_id=case_id).order_by(CaseProgressStep.sort_order).all()
@@ -3299,6 +3384,7 @@ function show(id){
         return jsonify({"ok": True})
 
     @app.get("/api/simulation/status")
+    @admin_required
     def get_simulation_status():
         """Gebe den aktuellen Simulationsstatus aller aktiven Fälle zurück.
 

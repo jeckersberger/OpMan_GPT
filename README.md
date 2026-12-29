@@ -101,6 +101,24 @@ In der Leitstelle unter „Übung“: Alarmtexte mit Lösungsschlüssel, Teilneh
 Sie enthalten immer die gerade aktiven Fälle. Die Dateien `FINAL_*.pdf` gehören zur ursprünglichen Übung in
 Feucht (P1–P6, Stand Februar 2026) und ändern sich nicht mit.
 
+### Internetzugang ohne Mietserver
+
+Damit die Trupps OpMan draußen über Mobilfunk erreichen, öffnet der Laptop selbst einen Tunnel. Eine eigene Website,
+ein Mietserver oder ein Konto ist nicht nötig.
+
+1. Einmalig `cloudflared` installieren. Windows: `winget install --id Cloudflare.cloudflared`, Mac:
+   `brew install cloudflared`, Linux: Paket von <https://github.com/cloudflare/cloudflared/releases>.
+2. In der Leitstelle oben auf die Adresse (📡) klicken und „Internetzugang starten“.
+3. Erst danach QR-Codes oder Teilnehmerunterlagen drucken. Die Adresse ist bei jedem Start neu.
+
+Der Laptop braucht während der Übung Strom und Internet. „Internetzugang beenden“ schaltet den Zugang sofort ab.
+Cloudflare bietet diese Tunnel kostenlos und ohne Verfügbarkeitszusage an, also vorher testen und die
+gedruckten Unterlagen als Ersatz mitnehmen.
+
+**Schutz der GPS-Daten:** Ohne Passwort ist nichts abrufbar. Positionen der Trupps sieht nur, wer zusätzlich die PIN der
+Leitstelle hat. Nach 10 falschen Versuchen ist der Absender 10 Minuten gesperrt. Die Daten laufen
+verschlüsselt über Cloudflare, der Anbieter kann sie dort technisch einsehen. Nach der Übung „Übung zurücksetzen“ benutzen.
+
 ### Einstellungen für die eigene Bereitschaft (`/einstellungen`)
 
 Name der Bereitschaft, Funkrufname der Führungsstelle, Träger für die Datenschutzerklärung und die

@@ -8,7 +8,7 @@
   <!-- Leaflet -->
   <link rel="stylesheet" href="/static/lib/leaflet.css"/>
 
-  <link rel="stylesheet" href="/static/styles.css?v=11" />
+  <link rel="stylesheet" href="/static/styles.css?v=13" />
   <style>
     /* Puls-Animation für Live-GPS-Marker */
     @keyframes gps-pulse {
@@ -124,28 +124,29 @@
   </div>
 
   <!-- LAN-Info Modal -->
-  <div id="lanModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:9999;align-items:center;justify-content:center;">
-    <div style="background:#111b2e;border:1px solid #223152;border-radius:12px;padding:1.5rem;max-width:380px;width:90%;text-align:center;">
-      <h3 style="margin-bottom:.75rem;font-size:1rem;">📱 EVT Mobile – Handy-Zugang</h3>
-      <p style="font-size:.82rem;color:#a6b3d1;margin-bottom:.75rem;">Handy ins gleiche WLAN → Browser öffnen → URL eingeben:</p>
-      <div id="lanUrl" style="font-family:monospace;font-size:1rem;background:#0b1220;border:1px solid #4ea1ff;border-radius:8px;padding:.6rem 1rem;color:#4ea1ff;word-break:break-all;margin-bottom:1rem;"></div>
-      <p style="font-size:.75rem;color:#a6b3d1;margin-bottom:.75rem;">Oder QR-Code scannen:</p>
-      <img id="lanQr" src="" alt="QR" style="width:180px;height:180px;border-radius:8px;border:2px solid #223152;background:#fff;"/>
-      <hr style="border:none;border-top:1px solid #223152;margin:1rem 0;">
-      <h4 style="font-size:.85rem;margin-bottom:.5rem;color:#f5c842;">🔒 iOS Safari – Zertifikat installieren</h4>
-      <p style="font-size:.75rem;color:#a6b3d1;margin-bottom:.6rem;text-align:left;">Damit Safari die HTTPS-Verbindung akzeptiert:</p>
-      <ol style="font-size:.75rem;color:#a6b3d1;text-align:left;padding-left:1.2rem;margin-bottom:.6rem;line-height:1.6;">
-        <li>Zertifikat herunterladen: <a id="certDownloadLink" href="/cert" style="color:#4ea1ff;" target="_blank">OpManGPT.pem</a></li>
-        <li>iPhone öffnet „Profil laden" → <b>Installieren</b> tippen</li>
-        <li><b>Einstellungen → Allgemein → Info → Zertifikat-Vertrauenseinst.</b></li>
-        <li>„OpMan-GPT Local" aktivieren</li>
-      </ol>
-      <p style="font-size:.7rem;color:#777;margin-bottom:.75rem;">Das Zertifikat ist nur lokal im WLAN gültig.</p>
-      <hr style="border:none;border-top:1px solid #223152;margin:1rem 0;">
-      <button onclick="showQrSetup()" style="padding:.5rem 1rem;background:#2a1a40;color:#c084fc;border:1px solid #7c3aed;border-radius:8px;font-weight:700;cursor:pointer;font-family:inherit;width:100%;font-size:.85rem;">🏷 QR-Codes pro EVT (zum Ausdrucken)</button>
-      <div style="font-size:.7rem;color:#777;margin-top:.4rem;">Jedes Team bekommt einen eigenen QR-Code. Scannen = EVT-App mit richtigem Team vorausgewählt.</div>
-      <div style="margin-top:.75rem;">
-        <button onclick="document.getElementById('lanModal').style.display='none'" style="padding:.5rem 1.2rem;background:#4ea1ff;color:#000;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-family:inherit;">Schließen</button>
+  <div id="lanModal" class="overlay" style="display:none" role="dialog" aria-modal="true" aria-labelledby="lanTitel">
+    <div class="dialog">
+      <h2 id="lanTitel">Handy-Zugang</h2>
+      <section class="item" style="margin-bottom:14px">
+        <div class="row"><span class="title">Unterwegs über das Internet</span><span class="badge" id="tunnelBadge">aus</span></div>
+        <div class="mini" id="tunnelText" role="status"></div>
+        <button id="btnTunnel" onclick="tunnelUmschalten()">Internetzugang starten</button>
+      </section>
+      <div class="mini" id="lanHinweis"></div>
+      <div id="lanUrl" class="adresse"></div>
+      <img id="lanQr" src="" alt="QR-Code zur EVT-App" width="180" height="180"/>
+      <details class="item" id="certHilfe" style="margin-top:14px">
+        <summary>iPhone im WLAN: Zertifikat installieren</summary>
+        <ol class="mini">
+          <li><a id="certDownloadLink" href="/cert" target="_blank" style="color:var(--accent)">Zertifikat herunterladen</a></li>
+          <li>Profil auf dem iPhone installieren</li>
+          <li>Einstellungen, Allgemein, Info, Zertifikatsvertrauenseinstellungen öffnen</li>
+          <li>„OpMan-GPT Local“ aktivieren</li>
+        </ol>
+      </details>
+      <div class="actions" style="margin-top:14px">
+        <button onclick="showQrSetup()">QR-Codes je Trupp</button>
+        <button class="primary" onclick="document.getElementById('lanModal').style.display='none'">Schließen</button>
       </div>
     </div>
   </div>
@@ -263,6 +264,6 @@
   {% if initial_geodata %}
   <script>window.__INITIAL_GEODATA__ = {{ initial_geodata | tojson }};</script>
   {% endif %}
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
 </body>
 </html>

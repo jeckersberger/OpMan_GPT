@@ -1473,18 +1473,61 @@ async function loadLanInfo() {
     if (!res.ok) return;
     _lanInfo = await res.json();
     const el = document.getElementById("lanInfo");
-    if (el) el.textContent = `📡 ${_lanInfo.ip}:${_lanInfo.port}`;
+    if (el) el.textContent = _lanInfo.internet ? "📡 Internetzugang an" : `📡 ${_lanInfo.ip}:${_lanInfo.port}`;
   } catch (_) { /* silent */ }
 }
 
-function showLanModal() {
-  if (!_lanInfo) return;
-  document.getElementById("lanUrl").textContent = _lanInfo.evt_url;
-  document.getElementById("lanQr").src =
-    `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(_lanInfo.evt_url)}`;
-  const certLink = document.getElementById("certDownloadLink");
-  if (certLink) certLink.href = `${_lanInfo.base_url}/cert`;
+async function showLanModal() {
   document.getElementById("lanModal").style.display = "flex";
+  await zeigeZugang();
+  zeigeTunnel(await api("/api/tunnel"));
+}
+
+async function zeigeZugang() {
+  await loadLanInfo();
+  if (!_lanInfo) return;
+  $("lanUrl").textContent = _lanInfo.evt_url;
+  $("lanHinweis").textContent = _lanInfo.internet
+    ? "Diese Adresse geht überall mit mobilem Internet:"
+    : "Diese Adresse geht nur im selben WLAN:";
+  $("certHilfe").hidden = _lanInfo.internet;
+  $("certDownloadLink").href = `${_lanInfo.base_url}/cert`;
+  const qr = await api("/api/qrcodes");
+  $("lanQr").src = `data:image/svg+xml;base64,${qr.evt_qr.img_b64}`;
+}
+
+// ---------------- Internetzugang (Tunnel) ----------------
+let _tunnelTimer = null;
+
+function zeigeTunnel(z) {
+  const an = z.status === "bereit", startet = z.status === "startet";
+  $("tunnelBadge").textContent = { bereit: "an", startet: "verbindet", fehler: "Fehler", fehlt: "nicht eingerichtet" }[z.status] || "aus";
+  $("tunnelBadge").classList.toggle("an", an);
+  const btn = $("btnTunnel");
+  btn.dataset.an = an || startet ? "1" : "";
+  btn.textContent = an || startet ? "Internetzugang beenden" : "Internetzugang starten";
+  const text = {
+    bereit: "Laptop anlassen und OpMan nicht neu starten: Beim nächsten Start gibt es eine neue Adresse und neue QR-Codes.",
+    startet: "Verbindung wird aufgebaut. Das dauert meist einige Sekunden.",
+    fehler: `Der Internetzugang läuft nicht. ${z.text}`,
+    fehlt: "Dafür muss einmalig das Programm cloudflared installiert werden. Windows: winget install --id Cloudflare.cloudflared · Mac: brew install cloudflared",
+  }[z.status] || "Damit erreichen die Trupps OpMan auch draußen. Die Daten laufen verschlüsselt über den Anbieter Cloudflare.";
+  $("tunnelText").textContent = text;
+  clearTimeout(_tunnelTimer);
+  if (startet) _tunnelTimer = setTimeout(async () => {
+    const neu = await api("/api/tunnel");
+    if (neu.status === "bereit") await zeigeZugang();
+    zeigeTunnel(neu);
+  }, 1500);
+}
+
+async function tunnelUmschalten() {
+  const btn = $("btnTunnel");
+  btn.disabled = true;
+  try {
+    zeigeTunnel(await api(btn.dataset.an ? "/api/tunnel/stop" : "/api/tunnel/start", { method: "POST" }));
+    await zeigeZugang();
+  } catch (_) { /* Meldung kam schon aus api() */ } finally { btn.disabled = false; }
 }
 
 async function showQrSetup() {

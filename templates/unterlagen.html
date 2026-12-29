@@ -40,6 +40,7 @@
   <button onclick="window.print()">Drucken oder als PDF speichern</button>
 </div>
 
+{% if art == 'teilnehmer' %}<div class="bar">{% if internet %}Die QR-Codes gelten, solange der Internetzugang läuft. Nach einem Neustart bitte neu drucken.{% else %}Die QR-Codes funktionieren nur im selben WLAN wie die Leitstelle. Für unterwegs zuerst in der Leitstelle den Internetzugang starten, dann drucken.{% endif %}</div>{% endif %}
 {% if art == 'leitung' %}
 <section class="page">
   <div class="kopf"><div><strong>Spickzettel Übungsleitung</strong><br/>{{ org_name }}</div><div>Stand {{ today }}<br/>Start: {{ start_text }}</div></div>
@@ -85,7 +86,7 @@
       <h2>PZC (IVENA)</h2><ul><li>RMI (3 Stellen) + Alter (2) + SK (1), z.B. 211 + 27 + 1 = 211271</li><li>Nur bei Transport: RMI suchen, Klinik wählen, PZC melden.</li></ul></div>
   </div>
   <div class="zwei" style="margin-top:4mm"><div>{{ status() }}</div>
-    <div class="zwei"><div class="klein"><img class="qr" src="{{ qr[t] }}" alt="QR-Code zur EVT-App"/>EVT-App für {{ t }}</div><div class="klein"><img class="qr" src="{{ qr_pzc }}" alt="QR-Code zur PZC-Suche"/>pzc-suche.de</div></div></div>
+    <div class="zwei"><div class="klein"><img class="qr" src="{{ qr[t] }}" alt="QR-Code zur EVT-App"/>EVT-App für {{ t }}<br/>Benutzer: <b>{{ zugang.user }}</b><br/>Passwort: <b>{{ zugang.pass }}</b></div><div class="klein"><img class="qr" src="{{ qr_pzc }}" alt="QR-Code zur PZC-Suche"/>pzc-suche.de</div></div></div>
   {{ alphabet_block() }}
 </section>
 <section class="page">

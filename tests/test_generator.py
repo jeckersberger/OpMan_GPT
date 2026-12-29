@@ -98,6 +98,36 @@ class Routen(unittest.TestCase):
     def gebiet(self, **k):
         return {"lat": 48.1, "lng": 11.5, "radius": 600, **k}
 
+    def test_trupps_sehen_keine_positionen_und_loesungen(self):
+        t = self.c.post("/api/teams", json={"name": "EVT 9", "lat": 48.1, "lng": 11.5}).json
+        fremd = self.app.test_client()
+        for url in ("/api/teams", f"/api/evt-status/{t['name']}", "/api/beobachter"):
+            self.assertEqual(fremd.get(url).status_code, 401, url)
+        fremd.post("/api/site-login", json={"user": "test", "pass": "test"})          # Teilnehmer, ohne PIN
+        for url in ("/api/teams", "/api/teams/available", "/api/beobachter", "/api/exercise/geodata", "/api/cases/all",
+                    "/api/missions", "/api/assignments", "/api/cases/export", "/api/tunnel"):
+            self.assertEqual(fremd.get(url).status_code, 401, url)
+        self.assertEqual(fremd.post("/api/tunnel/start").status_code, 401)
+        team = fremd.get(f"/api/evt-status/{t['name']}").json["team"]
+        self.assertNotIn("lat", team)
+        self.assertEqual(fremd.patch(f"/api/teams/{t['id']}", json={"lat": 48.2, "lng": 11.6, "gps": True}).status_code, 200)
+        self.assertNotIn("lng", fremd.patch(f"/api/teams/{t['id']}", json={"radio_status": 5}).json)
+        self.assertEqual([x["lat"] for x in self.c.get("/api/teams").json if x["id"] == t["id"]], [48.2])
+        self.assertNotIn("pzc_soll", fremd.get("/evt").get_data(as_text=True))
+
+    def test_sperre_nach_fehlversuchen(self):
+        c = self.app.test_client()
+        von = {"headers": {"Cf-Connecting-Ip": "203.0.113.7"}}
+        codes = [c.post("/api/site-login", json={"user": "test", "pass": "x"}, **von).status_code for _ in range(11)]
+        self.assertEqual(codes, [403] * 10 + [429])
+        self.assertEqual(c.post("/api/site-login", json={"user": "test", "pass": "test"}, **von).status_code, 429)
+        self.assertEqual(c.post("/api/site-login", json={"user": "test", "pass": "test"}).status_code, 200)   # andere Adresse
+
+    def test_unsicheres_passwort_kommt_nicht_ins_internet(self):
+        with mock.patch.object(app_modul.tunnel, "start") as start:
+            self.assertEqual(self.c.post("/api/tunnel/start").status_code, 400)       # Passwort „test“
+            start.assert_not_called()
+
     def test_keine_festen_zugangsdaten(self):
         with mock.patch.dict(os.environ, {"SITE_USER": "", "SITE_PASS": "", "ADMIN_PIN": ""}):
             with self.app.app_context():       # Bestand mit der alten, öffentlich bekannten PIN

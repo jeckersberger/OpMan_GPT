@@ -21,7 +21,6 @@ python3 -m pip install -q --target "$B/paket/python/Lib/site-packages" --platfor
 rm -rf "$B/paket/python/Lib/site-packages/bin"
 
 cp -- *.py VERSION requirements.txt "$B/paket/app/"
-rm -f "$B/paket/app/run.py" "$B/paket/app/gen_cert.py"
 cp -r templates static "$B/paket/app/"
 cp windows/starten.py windows/Anleitung.html "$B/paket/"
 

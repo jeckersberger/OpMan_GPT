@@ -1,6 +1,8 @@
-# OpMan GPT – Installationsanleitung
+# OpMan auf einem Server oder Raspberry Pi
 
-## Öffentlicher Server (Internet-Betrieb, empfohlen)
+Für die meisten Bereitschaften reicht das Windows-Setup aus der [README](../README.md).
+
+## Öffentlicher Server
 
 ### Voraussetzungen
 - Ubuntu 22.04 / Debian 12 Server (x86_64 oder ARM64)
@@ -12,7 +14,7 @@
 
 ```bash
 # 1. Repository klonen
-git clone <repo-url> /opt/OpMan_GPT
+git clone https://github.com/jeckersberger/OpMan_GPT.git /opt/OpMan_GPT
 cd /opt/OpMan_GPT
 
 # 2. Deployment-Skript ausführen
@@ -39,7 +41,7 @@ sudo apt install -y python3 python3-pip python3-venv nginx certbot python3-certb
 
 #### 2. App-Dateien ablegen
 ```bash
-git clone <repo-url> /opt/OpMan_GPT
+git clone https://github.com/jeckersberger/OpMan_GPT.git /opt/OpMan_GPT
 cd /opt/OpMan_GPT
 ```
 
@@ -138,7 +140,7 @@ mit selbstsigniertem Zertifikat betrieben werden.
 
 ```bash
 # 1. Repository klonen
-git clone <repo-url> ~/OpMan_GPT
+git clone https://github.com/jeckersberger/OpMan_GPT.git ~/OpMan_GPT
 cd ~/OpMan_GPT
 
 # 2. Virtualenv + Abhängigkeiten
@@ -146,11 +148,8 @@ python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 
-# 3. Selbstsigniertes Zertifikat erzeugen (einmalig)
-python gen_cert.py
-
-# 4. App starten
-python run.py
+# 3. App starten (erzeugt beim ersten Mal ein eigenes Zertifikat)
+python app.py
 ```
 
 Die App ist erreichbar unter: **https://<Raspi-IP>:5000**
@@ -171,7 +170,7 @@ After=network.target
 [Service]
 User=pi
 WorkingDirectory=/home/pi/OpMan_GPT
-ExecStart=/home/pi/OpMan_GPT/venv/bin/python run.py
+ExecStart=/home/pi/OpMan_GPT/venv/bin/python app.py
 Restart=always
 RestartSec=5
 
@@ -205,8 +204,8 @@ sudo systemctl restart opman
 ```
 
 ### Datenbank
-Die SQLite-Datenbank liegt in `instance/opman.db` und bleibt bei Updates erhalten.
+Die SQLite-Datenbank liegt in `instance/einsatzleiter.db` und bleibt bei Updates erhalten.
 Backup:
 ```bash
-cp instance/opman.db instance/opman_backup_$(date +%Y%m%d).db
+cp instance/einsatzleiter.db instance/einsatzleiter_backup_$(date +%Y%m%d).db
 ```

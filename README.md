@@ -1,30 +1,39 @@
-# OpMan GPT – Übungs- und Einsatzleitstand
+# OpMan
 
-Webbasiertes Einsatzleit- und Übungssystem für den Sanitätsdienst.
-Läuft lokal im LAN – kein Cloud-Dienst, keine externen Abhängigkeiten im Betrieb.
+Leitstelle für Funkübungen im Sanitätsdienst. Die Übungsleitung alarmiert Trupps, die Trupps melden ihren Status am Handy
+und arbeiten Patientenkarten an echten Orten ab. OpMan läuft auf einem normalen PC, ein Mietserver ist nicht nötig.
 
----
+**Nur für Übungen**, nicht für echte Einsätze. Medizinische Inhalte vor jeder Übung fachlich gegenlesen.
+
+- **Übung in wenigen Klicks:** Startpunkt und Umkreis wählen, OpMan schlägt Einsätze an passenden Orten vor
+- **Leitstelle:** Karte mit Trupps und Einsätzen, Alarmierung, Funkstatus, Sprechwunsch, Funkprotokoll
+- **Handy-Seite für Trupps:** Alarm mit Ton, Statustasten, GPS-Position, ohne App-Store
+- **Unterlagen zum Drucken:** Übungsleitung, Teilnehmer und Patientenkarten
+- **Auswertung:** Zeiten, PZC und ABCD im Vergleich zur Lösung
+- **Für jede Bereitschaft:** eigener Name, eigene Zugangsdaten, eigene Daten auf dem eigenen PC
 
 ## Installation unter Windows
 
-`OpMan-Setup-<Version>.exe` von der [Releases-Seite](https://github.com/jeckersberger/OpMan_GPT/releases) laden und dem
-Assistenten folgen. Python ist enthalten, Admin-Rechte sind nicht nötig. Die Anleitung öffnet sich am Ende und liegt im
-Startmenü unter „OpMan“. Updates meldet OpMan in der Leitstelle.
+1. `OpMan-Setup-<Version>.exe` von der [Releases-Seite](https://github.com/jeckersberger/OpMan_GPT/releases) laden und starten.
+2. Windows warnt, weil das Setup nicht signiert ist: „Weitere Informationen“, dann „Trotzdem ausführen“.
+3. Dem Assistenten folgen. Python ist enthalten, Admin-Rechte sind nicht nötig.
 
-Neue Version veröffentlichen: Nummer in `VERSION` erhöhen, `windows/Neu.md` anpassen und auf `main` bringen. Dann auf GitHub
-unter **Actions → Windows-Setup → Run workflow** starten. GitHub baut das Setup, prüft es unter Windows und stellt es online.
+Die Anleitung öffnet sich am Ende und liegt im Startmenü unter „OpMan“. Neue Versionen meldet OpMan in der Leitstelle.
 
-## Schnellstart ohne Setup
+## Start ohne Setup (Mac, Linux, Entwicklung)
 
 ```bash
 pip install -r requirements.txt
+```
+
+```bash
 python app.py
 ```
 
-Aufruf im Browser: `http://<Server-IP>:5000`
-Für iOS/Android (HTTPS erforderlich): Zertifikat unter `http://<IP>:5000/cert` installieren, dann `https://...` aufrufen.
+Dann `https://localhost:5000` öffnen und die Zertifikatswarnung bestätigen. Handys im selben WLAN öffnen
+`http://<IP des PCs>:5080/evt` und werden durch die Einrichtung geführt.
 
----
+Für Docker, einen eigenen Server oder einen Raspberry Pi siehe [docs/Server.md](docs/Server.md).
 
 ## Zugangsdaten
 
@@ -44,74 +53,11 @@ Ohne what3words-Key bekommen die Trupps Kartenlinks.
 
 Der Schlüssel für Push-Nachrichten wird je Installation in `instance/vapid_keys.json` erzeugt.
 
-### Geschichten von einer KI (optional)
-
-Ohne Schlüssel nutzt OpMan 15 eingebaute Vorlagen. Mit Schlüssel schreibt eine KI zu jedem Einsatz eine
-eigene Geschichte mit Patientenkarte und Verlauf. Diagnose, SK und PZC bleiben aus der Vorlage.
-
-Beim Öffnen der Leitstelle fragt OpMan einmal nach dem Schlüssel. „Ohne KI weiter“ überspringt das; später geht es
-unter **Einstellungen → KI-Geschichten**.
-
-**So bekommst du einen Schlüssel von Google:**
-
-1. `https://aistudio.google.com/apikey` öffnen und mit einem Google-Konto anmelden.
-2. Beim ersten Mal die Nutzungsbedingungen lesen und bestätigen.
-3. „API-Schlüssel erstellen“ (Create API key) wählen. Fragt Google nach einem Projekt, ein neues anlegen.
-4. Den Schlüssel kopieren und in OpMan einfügen. OpMan prüft ihn und speichert ihn in `instance/zugangsdaten.json`.
-
-Ein neuer Schlüssel braucht manchmal eine Minute. Ohne Abrechnungskonto ist die Nutzung kostenlos, aber begrenzt. Für Programme, die Nutzern in der EU angeboten werden, verlangt Google
-laut seinen [Bedingungen](https://ai.google.dev/gemini-api/terms) ein Projekt mit Abrechnungskonto. Ein Schlüssel von
-Anthropic (`https://platform.claude.com`) funktioniert auch, OpMan erkennt den Anbieter selbst.
-
-Danach beim Erstellen einer Übung „Geschichten von einer KI schreiben lassen“ ankreuzen.
-
-Übertragen werden Vorlage, Alter, Geschlecht und Ortsname des erfundenen Falls, keine Daten der Teilnehmer.
-Die Texte vor der Übung fachlich gegenlesen.
-
 **Update von einer älteren Version:** Der frühere Standard-Login und die Standard-PIN gelten nicht mehr. Alle Geräte
 müssen sich neu anmelden. Den what3words-Key einmal eintragen und die EVT-App auf den Handys einmal öffnen, damit
-Push-Nachrichten wieder ankommen.
+Push-Nachrichten wieder ankommen. Wer bisher `python run.py` benutzt hat, startet jetzt mit `python app.py`.
 
----
-
-## Funktionsübersicht
-
-### Leitstellenansicht (`/`)
-
-Die Hauptoberfläche für den Übungsleiter / Einsatzleiter.
-
-#### Trupps (links)
-- Trupps anlegen mit Name, Rufname, Farbe, Funkstatus (FMS 0–9), Verfügbarkeit, Funkgruppe
-- Funkstatus direkt ändern (Dropdown)
-- Position per Karteklick übernehmen oder manuell eingeben
-- „auf Karte" springt zur Trupp-Position (behält aktuellen Zoomlevel)
-- Trupp löschen
-
-#### Einsätze (rechts)
-- Einsätze anlegen mit Titel, Beschreibung, Priorität 1–5, Position
-- Statusfarbe: Rot = kein Trupp, Gelb = zugewiesen, Grün = vor Ort/Transport
-- Einsatzstatus ändern (offen → zugewiesen → in Arbeit → abgeschlossen)
-- „auf Karte" springt zur Einsatzposition
-- Einsatz löschen
-
-#### Schnellkoordination (Mitte)
-- Trupp (links) + Einsatz (rechts) auswählen → zuweisen
-- Zuweisung aufheben
-- Nur verfügbare Trupps (S1/S2, Verfügbarkeit = verfügbar) sind disponierbar
-
-#### Karte
-- OpenStreetMap mit Leaflet.js
-- Trupp-Marker (farbige Kreise) und Einsatz-Marker (farbige Pins)
-- Übungslayer mit P1–P6 Positionen + Verbindungslinien + Laufzeitschätzung
-- Klick auf Karte → Koordinaten für Formularfelder übernehmen
-
-#### Sprechwunsch-Panel
-- Erscheint automatisch (fly-in, unten rechts) wenn ein Trupp S0 oder S5 meldet
-- Zeigt: Rufname, Name, **Funkgruppe (📻 Regelfunk / 🏥 Bettenkanal)**, Uhrzeit, S0/S5-Badge
-- Quittieren-Button setzt den Trupp zurück auf den vorherigen Funkstatus
-- Akustische Warnung: S0 = 3 aufsteigende Töne, S5 = 2 kurze Töne
-
----
+## Funktionen
 
 ### Übung erstellen (`/generator`)
 
@@ -134,8 +80,8 @@ Die Vorlagen stehen in `fallgenerator.py`. **Medizinische Inhalte vor der Übung
 
 In der Leitstelle unter „Übung“: Alarmtexte mit Lösungsschlüssel, Teilnehmerblätter je Trupp und Patientenkarten.
 Sie enthalten immer die gerade aktiven Fälle. Auf den Patientenkarten steht auch der Verlauf; die Lösungsblätter
-werden nur gedruckt, wenn du es dort ankreuzt. Die Dateien `FINAL_*.pdf` gehören zur ursprünglichen Übung in
-Feucht (P1–P6, Stand Februar 2026) und ändern sich nicht mit.
+werden nur gedruckt, wenn du es dort ankreuzt. Die Unterlagen der ursprünglichen Übung in Feucht
+liegen in `docs/uebung-feucht-2026/` und ändern sich nicht mit.
 
 ### Internetzugang ohne Mietserver
 
@@ -164,106 +110,56 @@ ist der RMI als „noch prüfen“ markiert; bitte mit der IVENA-Liste des eigen
 Bei selbst geschriebenen Fällen schlägt OpMan RMI, SK und PZC aus Schlagwort, Meldebild, Szenario und Befund vor
 (feste Stichwortregeln in `fallgenerator.py`). Der Vorschlag muss kontrolliert werden.
 
----
+### Geschichten von einer KI (optional)
 
-### Mobile EVT-App (`/evt`)
+Ohne Schlüssel nutzt OpMan 15 eingebaute Vorlagen. Mit Schlüssel schreibt eine KI zu jedem Einsatz eine
+eigene Geschichte mit Patientenkarte und Verlauf. Diagnose, SK und PZC bleiben aus der Vorlage.
 
-Optimiert für Smartphones im Hochformat.
+Beim Öffnen der Leitstelle fragt OpMan einmal nach dem Schlüssel. „Ohne KI weiter“ überspringt das; später geht es
+unter **Einstellungen → KI-Geschichten**.
 
-- **Trupp-Auswahl**: Welcher EVT verwendet dieses Gerät
-- **FMS-Buttons**: 3×3 Grid + S0-Vollzeile, farbkodiert
-  - Grün: S1/S2 (frei), Gelb: S3 (auf Anfahrt), Blau: S4 (vor Ort)
-  - Orange: S7/S8 (Transport/Ziel), Rot: S0/S5 (Sprechwunsch)
-- **Alarm-Overlay**: Bei neuem Einsatz erscheint Overlay mit Falldetails, Ton und Vibration
-- **Alarmton (WAV)**: Pre-rendered WAV-Blobs (kein Web Audio API) – funktioniert zuverlässig auf iOS/Android
-- **Aktivierungs-Overlay**: Beim Seitenreload mit gespeichertem EVT erscheint „Tippe zum Starten" – sichert Audio-Freischaltung vor dem ersten Alarm
-- **Alarm-Persistenz**: Quittierte Alarme werden in localStorage gespeichert, kein erneutes Overlay nach Seitenreload
-- **Web Push Notifications**: Alarm-Benachrichtigungen auch bei geschlossenem Browser (PWA + Service Worker)
-- **GPS-Tracking**: Position wird automatisch an den Server gesendet (alle ~10 Sek. oder ab 5m Bewegung)
-- **Funkgruppen-Wechsel**: Umschalten zwischen Regelfunk und Bettenkanal
-- **Fallkarte**: Zeigt den zugewiesenen Fall mit Schlagwort, Patient, w3w-Adresse, Zeitstempel
-- **PWA-installierbar**: Kann auf dem Homescreen installiert werden (manifest.json)
+**So bekommst du einen Schlüssel von Google:**
 
----
+1. `https://aistudio.google.com/apikey` öffnen und mit einem Google-Konto anmelden.
+2. Beim ersten Mal die Nutzungsbedingungen lesen und bestätigen.
+3. „API-Schlüssel erstellen“ (Create API key) wählen. Fragt Google nach einem Projekt, ein neues anlegen.
+4. Den Schlüssel kopieren und in OpMan einfügen. OpMan prüft ihn und speichert ihn in `instance/zugangsdaten.json`.
 
-### Funkprotokoll (`/protokoll`)
+Ein neuer Schlüssel braucht manchmal eine Minute. Ohne Abrechnungskonto ist die Nutzung kostenlos, aber begrenzt.
+Für Programme, die Nutzern in der EU angeboten werden, verlangt Google laut seinen [Bedingungen](https://ai.google.dev/gemini-api/terms) ein Projekt mit Abrechnungskonto. Ein Schlüssel von
+Anthropic (`https://platform.claude.com`) funktioniert auch, OpMan erkennt den Anbieter selbst.
 
-- Chronologisches Protokoll aller Funksprüche und Statusmeldungen
-- Auto-Logging bei jedem Funkstatuswechsel
-- Filter nach Fall (P1–P6)
-- Manuelle Einträge möglich
-- Einträge löschen
+Danach beim Erstellen einer Übung „Geschichten von einer KI schreiben lassen“ ankreuzen.
 
----
+Übertragen werden Vorlage, Alter, Geschlecht und Ortsname des erfundenen Falls, keine Daten der Teilnehmer.
+Die Texte vor der Übung fachlich gegenlesen.
 
-### Übungssystem
+### Seiten
 
-#### Vordefinierte Fälle P1–P6
+| Seite | Wofür |
+|---|---|
+| `/` | Leitstelle, mit PIN |
+| `/generator` | Übung erstellen |
+| `/protokoll` | Funkprotokoll und Falldokumentation, Export als CSV und PDF |
+| `/auswertung` | Nachbesprechung |
+| `/beobachter` | Karte nur zum Ansehen, Einsätze erscheinen erst nach der Alarmierung |
+| `/evt` | Handy-Seite der Trupps |
 
-| Fall | Schlagwort | Patient | Besonderheit |
-|------|------------|---------|--------------|
-| P1 | VU (schwer) – Radfahrer vs. PKW | Lennart Voigt, 27m | ABCD, RD + Polizei |
-| P2 | Sturz Skateboard – Handgelenk | Elzbieta Szczepaniak, 19w | Namensfalle im Meldezettel |
-| P3 | Atemnot – COPD-Exazerbation | Hakan Yilmaz, 62m | Adressfalle (falsche Einsatzadresse) |
-| P4 | VU (leicht) – Auffahrunfall | Kevin Schäfer, 31m | Patient verweigert Transport |
-| P5 | Schlaganfall – neurol. Ausfall | Jürgen Krämer, 72m | Stroke-Unit, Antikoagulation |
-| P6 | Brustschmerz – V.a. ACS | Sabine Lutz, 56w | ASS-Allergie, Klinikwahl |
-
-Alle Fälle haben eingebettete GPS-Koordinaten (Raum Feucht, Bayern) – keine Internet-Verbindung für die Kartendarstellung nötig.
-
-#### Falldokumentation
-- Zeitstempel: Alarmzeit, S3, S4, S7, S8
-- Gemeldete Werte: PZC (6-stellig, kommagetrennte Soll-Werte)
-- ABCD-Schema: Bewertung A/B/C/D mit 1–4 Skala (nur bei SK1, d.h. PZC 6. Stelle = 1)
-- Zielklinik, Freitextnotizen
-- Abschluss-Tracking pro EVT
-- Abgeschlossene Fälle sind nicht mehr alarmierbar
-
-#### Nachbesprechung & Auswertung
-- PZC-Vergleich (Soll vs. Ist, kommagetrennt)
-- ABCD-Schema-Bewertung (grün = genau richtig, gelb = knapp daneben, rot = falsch)
-- Bewertung pro EVT-Team
-
-#### Mehrfach-EVT-Betrieb
-- Konfigurierbar: 1–6 EVT-Teams
-- Derselbe Fall wird für jedes EVT separat abgearbeitet
-- Globaler Abschluss wenn alle konfigurierten EVTs den Fall beendet haben
-
-#### Import
-- „Übungsfälle als Einsätze importieren" legt P1–P6 direkt als Einsätze mit Koordinaten an
-
----
+Beim ersten Start sind sechs Beispielfälle (P1–P6) aus dem Raum Feucht angelegt.
 
 ## Technik
 
-| Komponente | Technologie |
-|------------|-------------|
-| Backend | Python 3 / Flask 3 |
-| Datenbank | SQLite via SQLAlchemy |
-| Frontend | Vanilla JS (ES6+), CSS3 |
-| Karte | Leaflet.js 1.9.4 + OpenStreetMap |
-| Audio | Pre-rendered WAV-Blobs via `<audio>` Element |
-| Push | Web Push API + Service Worker (pywebpush/VAPID) |
-| GPS | Geolocation API (Browser) |
-| HTTPS | Selbstsigniertes Zertifikat (optional, für Push/GPS Pflicht) |
+Python mit Flask, SQLite, Leaflet und einfaches JavaScript ohne Build-Schritt. Alle Daten liegen in `instance/` auf dem
+eigenen Rechner. Externe Dienste: OpenStreetMap und weitere Kartenanbieter, die Push-Dienste der Handy-Browser und, nur wenn eingerichtet,
+what3words, Cloudflare und die KI.
 
-Alle Daten bleiben lokal. Keine externen Dienste außer OpenStreetMap-Kartenkacheln.
+Tests, jeweils einzeln im Ordner `tests`:
 
----
+```bash
+python -m unittest test_generator
+```
 
-## Datenbankmodelle
+**Neue Version veröffentlichen:** Nummer in `VERSION` erhöhen, `windows/Neu.md` anpassen und auf `main` bringen. Dann auf GitHub
+**Actions → Windows-Setup → Run workflow** starten. GitHub baut das Setup, prüft es unter Windows und stellt es online.
 
-- **Team** – Name, Rufname, Farbe, Funkstatus, Verfügbarkeit, Funkgruppe, Position
-- **Mission** – Titel, Beschreibung, Priorität, Status, Position
-- **Assignment** – Trupp ↔ Einsatz Zuweisung
-- **CaseDoc** – Falldokumentation (Zeitstempel, PZC, ABCD, Notizen, Abschluss)
-- **RadioLogEntry** – Funkprotokolleinträge
-- **ExerciseConfig** – EVT-Anzahl Konfiguration
-- **PushSubscription** – Web-Push-Abonnements pro EVT-Gerät
-
----
-
-## Offene Aufgaben
-
-Siehe [TODO.md](TODO.md).
-
+Offene Punkte stehen in [docs/Offen.md](docs/Offen.md).

@@ -9,7 +9,7 @@ if [ -n "$GITHUB_TOKEN" ] && [ -n "$GITHUB_USER" ]; then
   echo "[entrypoint] GitHub-Zugang gesetzt – ziehe Updates aus main …"
   git config --global --add safe.directory "$APP_DIR"
 
-  # Origin-URL mit User:Token setzen (privates Repo)
+  # Origin-URL mit User:Token setzen (nur für einen privaten Fork)
   git -C "$APP_DIR" remote set-url origin \
     "https://${GITHUB_USER}:${GITHUB_TOKEN}@github.com/jeckersberger/OpMan_GPT.git"
 

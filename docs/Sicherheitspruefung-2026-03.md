@@ -1,5 +1,7 @@
 # Security-Audit – OpMan-GPT
 
+> Stand März 2026. Manche Punkte sind inzwischen anders gelöst, etwa Zugangsdaten, PIN und Zugriff auf GPS-Daten.
+
 **Datum:** 2026-03-15
 **Projekt:** OpMan-GPT – Übungsmanagementsystem für BRK Funkübungen
 **Auditor:** Coding Assistant (automatisiertes Review)

@@ -52,6 +52,7 @@ Regeln:
 - abcde und sampler: je ein kurzer Satz.
 - verlauf: 1 bis 3 Anweisungen, Minute 0 zuerst, höchstens Minute 15. Keine Verschlechterung, die die
   Sichtungskategorie ändert.
+- Lehnt der Patient den Transport ab, schreib das nur in besonderheit. Im Verlauf höchstens Ungeduld andeuten.
 - besonderheit: ein Hinweis an die Übungsleitung, worauf beim Funken zu achten ist.
 - Keine Personennamen, keine echten Firmen, keine Todesfälle, keine Gewalt, keine Selbstverletzung.
 - Deutsch, sachlich, kurz."""

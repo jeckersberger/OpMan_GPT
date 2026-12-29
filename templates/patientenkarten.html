@@ -198,13 +198,6 @@
     <div class="uebung-badge">ÜBUNG</div>
   </div>
 
-  {% if cd.kein_transport %}
-  <div class="special-box">
-    <div class="sp-label">ℹ Kein Transport</div>
-    <div class="sp-text">Patient lehnt Transport ab.</div>
-  </div>
-  {% endif %}
-
   {# Zwei-Spalten: Patient-Info + Vitals #}
   <div class="top-cols">
     <div>
@@ -288,7 +281,7 @@
   </div>
   {% endif %}
 
-  {% if verlauf[cd.id] %}
+  {% if verlauf[cd.id] or cd.kein_transport %}
   <div style="break-inside:avoid;">
     <div class="section-head">Verlauf (Minuten nach eurem Eintreffen)</div>
     <table class="schema-table">
@@ -298,6 +291,12 @@
         <td class="content-cell">{{ s.text }}{% if s.vitals %} <strong>{% for k, w in s.vitals.items() %}{{ k }} {{ w }}{{ ', ' if not loop.last }}{% endfor %}</strong>{% endif %}</td>
       </tr>
       {% endfor %}
+      {% if cd.kein_transport %}{# Die Ablehnung steht nur in der Antwort, der Trupp soll sie selbst erkennen #}
+      <tr>
+        <td class="label-cell">auf Nachfrage</td>
+        <td class="content-cell">„Krankenhaus? Dafür habe ich keine Zeit, ich muss jetzt weiter.“</td>
+      </tr>
+      {% endif %}
     </table>
   </div>
   {% endif %}
@@ -325,13 +324,15 @@
 </div>
 
 {# ── EL-BLATT (nur für Übungsleitung, nicht auslegen) ── #}
-{% if cd.szenario or cd.besonderheit or (cd.pzc_soll and cd.pzc_soll != '—') or cd.rmi_soll or cd.sk_soll or cd.abcd_soll or cd.w3w_alarm or cd.patient_alarm %}
+{% if cd.kein_transport or cd.szenario or cd.besonderheit or (cd.pzc_soll and cd.pzc_soll != '—') or cd.rmi_soll or cd.sk_soll or cd.abcd_soll or cd.w3w_alarm or cd.patient_alarm %}
 <div class="page el-page">
   <div class="el-header">NUR FÜR ÜBUNGSLEITUNG</div>
   <div class="el-subtitle">⚠ Nicht auslegen – nicht an Teilnehmer ausgeben! ⚠</div>
   <div class="el-case-id">Interne Hinweise – Patientenkarte {{ cd.id }}</div>
 
   {% if cd.szenario %}<p style="margin-bottom:4mm;"><strong>Szenario:</strong> {{ cd.szenario }}</p>{% endif %}
+
+  {% if cd.kein_transport %}<p style="margin-bottom:4mm;"><strong>Transport:</strong> Kein Transport, der Patient lehnt ab. Auf der Karte steht das nur als Antwort auf Nachfrage.</p>{% endif %}
 
   {# Lösungsschlüssel #}
   {% if (cd.pzc_soll and cd.pzc_soll != '—') or cd.rmi_soll or cd.sk_soll or cd.abcd_soll %}

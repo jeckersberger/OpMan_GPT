@@ -137,6 +137,16 @@ class Routen(unittest.TestCase):
         self.assertIn("hitze", offen())
         self.c.post("/einstellungen", data={"org_name": "BRK Bereitschaft Feucht", "leitstelle": "Test"})
 
+    def test_transportverweigerung_steht_nicht_offen_auf_der_karte(self):
+        f = fg.entwurf("transportverweigerung", random.Random(3))
+        r = self.c.post("/api/generator/uebernehmen", json=self.gebiet(faelle=[{**f, "lat": 48.1, "lng": 11.5}]))
+        html = self.c.get(f"/patientenkarten/{r.json['ids'][0]}").text
+        karte, loesung = html.split('class="page el-page"')
+        for wort in ("Transport:", "Kein Transport", "lehnt", "erweiger", "mitfahren"):
+            self.assertNotIn(wort, karte.split("<body>")[1])
+        self.assertIn("Krankenhaus?", karte)
+        self.assertIn("Kein Transport", loesung)
+
     def test_ki_schluessel(self):
         import ki
         datei = os.path.join(self.tmp, "instance", "zugangsdaten.json")

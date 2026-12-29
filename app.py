@@ -565,7 +565,7 @@ def create_app():
             ],
             "P4": [  # VU leicht
                 {"delay": 0, "instruction": "Patient sitzt aufrecht, möchte sich untersuchen lassen, wirkt irritiert", "vitals": {"SpO2": "98%", "HF": "88", "RR": "16", "BD": "125/82"}},
-                {"delay": 5, "instruction": "Patient wird ungeduldig, möchte gehen und nicht transportiert werden, wird hartnäckig", "vitals": {"SpO2": "98%", "HF": "92", "RR": "18"}},
+                {"delay": 5, "instruction": "Patient wird ungeduldig und schaut ständig auf die Uhr", "vitals": {"SpO2": "98%", "HF": "92", "RR": "18"}},
             ],
             "P5": [  # Schlaganfall
                 {"delay": 0, "instruction": "Patient ist wach, Sprache noch verständlich, rechte Gesichtshälfte leicht hängend", "vitals": {"SpO2": "96%", "HF": "92", "RR": "18", "BD": "140/90"}},

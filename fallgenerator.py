@@ -293,7 +293,7 @@ VORLAGEN: dict[str, dict] = {
         "abcde": {"A": "Atemwege frei", "B": "Unauffällig", "C": "Stabil", "D": "Wach, orientiert", "E": "Keine äußeren Verletzungen"},
         "sampler": {"S": "Nackenschmerz", "A": "Keine bekannt", "M": "Keine", "P": "Keine", "L": "Vor 1 Stunde", "E": "Auffahrunfall mit niedriger Geschwindigkeit", "R": "Keine"},
         "besonderheit": "Fokus: Gefahrenlage erkennen, Polizei nachfordern, Verweigerung melden.",
-        "verlauf": [(0, "Steht neben dem Auto, wirkt genervt", {}), (5, "{pat} will nicht mitfahren und besteht darauf", {})],
+        "verlauf": [(0, "Steht neben dem Auto, wirkt genervt", {}), (5, "{pat} wird ungeduldig und schaut ständig auf die Uhr", {})],
     },
 }
 

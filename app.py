@@ -30,6 +30,7 @@ import functools
 from flask import Flask, render_template, request, jsonify, redirect, make_response
 from sqlalchemy import text
 from models import db, Team, Mission, Assignment, CaseDoc, CaseEvtResult, RadioLogEntry, ExerciseConfig, PushSubscription, CaseDefinition, CaseProgressStep
+import aktualisierung
 import fallgenerator
 import ki
 import tunnel
@@ -382,7 +383,9 @@ def create_app():
 
     # ── SocketIO initialisieren (Echtzeit-Updates für alle Clients) ──
     if _HAS_SOCKETIO and socketio is not None:
-        _sio_mode = "gevent" if _HAS_GEVENT else "threading"
+        # Bei „python app.py“ echte Threads: gevent nimmt das Zertifikat so nicht an, und ohne Monkey-Patching
+        # hielte jede langsame Abfrage (KI, Karte) den ganzen Server an.
+        _sio_mode = "gevent" if _HAS_GEVENT and __name__ != "__main__" else "threading"
         try:
             socketio.init_app(app, async_mode=_sio_mode, cors_allowed_origins="*",
                               logger=False, engineio_logger=False)
@@ -1583,6 +1586,23 @@ function show(id){
         import subprocess
         app_dir = os.path.dirname(os.path.abspath(__file__))
 
+        if aktualisierung.ist_windows_installation():
+            try:
+                neu = aktualisierung.suche()
+                if not neu:
+                    return jsonify({"ok": True, "git": "", "pip": "", "already_up_to_date": True, "restarted": False})
+                aktualisierung.lade_und_starte(neu)
+            except (aktualisierung.UpdateFehler, OSError) as e:
+                return jsonify({"ok": False, "step": "Update", "error": str(e)}), 502
+
+            def beenden():          # erst antworten, dann Platz für den Assistenten machen
+                time.sleep(1)
+                tunnel.stop()
+                os._exit(0)
+            import threading
+            threading.Thread(target=beenden, daemon=True).start()
+            return jsonify({"ok": True, "assistent": True, "git": "", "pip": ""})
+
         if not _ensure_git():
             return jsonify({"ok": False, "step": "git check",
                             "error": "git ist nicht installiert. Bitte manuell installieren: sudo apt-get install git"}), 500
@@ -1654,7 +1674,13 @@ function show(id){
     @app.get("/api/update/check")
     @admin_required
     def update_check():
-        """Prüft ob Updates verfügbar sind (git fetch + log)."""
+        """Prüft ob Updates verfügbar sind (Windows: GitHub-Release, sonst git fetch + log)."""
+        if aktualisierung.ist_windows_installation():
+            try:
+                neu = aktualisierung.suche()
+            except aktualisierung.UpdateFehler as e:
+                return jsonify({"available": False, "error": str(e)})
+            return jsonify({"available": bool(neu), "version": neu["version"] if neu else "", "commits": [], "count": 0})
         import subprocess
         app_dir = os.path.dirname(os.path.abspath(__file__))
         if not _ensure_git():

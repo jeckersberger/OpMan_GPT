@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpMan – Anleitung</title>
+<style>
+body{font:16px/1.6 "Segoe UI",system-ui,sans-serif;max-width:720px;margin:40px auto;padding:0 20px;color:#1c2430;background:#fff}
+h1{font-size:28px;margin-bottom:4px}h2{font-size:20px;margin:36px 0 8px}
+li{margin:6px 0}code{background:#eef2f7;padding:1px 6px;border-radius:4px}
+nav a{margin-right:14px;white-space:nowrap}a{color:#1f5fbf}.tipp{background:#eef4ff;border-radius:8px;padding:12px 16px}
+@media print{nav{display:none}}
+</style></head><body>
+<h1>OpMan – Anleitung</h1>
+<p>Leitstelle für Funkübungen. Dieser PC ist der Server, die Handys der Trupps verbinden sich mit ihm.</p>
+<nav><a href="#start">Erster Start</a><a href="#uebung">Übung erstellen</a><a href="#handy">Handys</a><a href="#unterwegs">Unterwegs</a><a href="#ki">KI</a><a href="#update">Updates</a><a href="#hilfe">Probleme</a></nav>
+
+<h2 id="start">Erster Start</h2>
+<ol>
+<li>OpMan über das Symbol auf dem Desktop oder im Startmenü starten.</li>
+<li>Fragt die Windows-Firewall, den Zugriff für <strong>private Netzwerke</strong> erlauben. Sonst erreichen Handys den PC nicht.</li>
+<li>Das schwarze Fenster zeigt Benutzer, Passwort und PIN. Bitte notieren. Später stehen sie im Startmenü unter <strong>OpMan → Zugangsdaten</strong>.</li>
+<li>Der Browser öffnet sich und warnt vor dem Zertifikat, weil euer PC es selbst ausgestellt hat. Auf <strong>Erweitert</strong> und dann <strong>Weiter zu localhost</strong> klicken.</li>
+<li>Anmelden, PIN eingeben und unter <strong>Mehr → Einstellungen</strong> den Namen eurer Bereitschaft eintragen.</li>
+</ol>
+<p class="tipp">Das schwarze Fenster muss während der Übung offen bleiben. Wer es schließt, beendet OpMan. Schaltet auch den Energiesparmodus aus.</p>
+
+<h2 id="uebung">Übung erstellen</h2>
+<ol>
+<li><strong>Übung erstellen</strong> öffnen, Startpunkt auf der Karte wählen und den Umkreis einstellen.</li>
+<li>Einsätze vorschlagen lassen, auf der Karte verschieben und bei Bedarf ändern.</li>
+<li>Übernehmen und unter <strong>Übung</strong> die Unterlagen und Patientenkarten drucken.</li>
+</ol>
+
+<h2 id="handy">Handys im selben WLAN</h2>
+<ol>
+<li>In der Leitstelle oben auf die Adresse (📡) klicken.</li>
+<li>QR-Code mit dem Handy scannen, das Zertifikat wie angezeigt installieren und anmelden.</li>
+<li>Einen Testalarm senden, unter <strong>Übung → Testalarm senden</strong>.</li>
+</ol>
+
+<h2 id="unterwegs">Unterwegs über Mobilfunk</h2>
+<ol>
+<li>Einmalig <code>cloudflared</code> installieren, falls im Assistenten nicht ausgewählt: Startmenü, „Terminal“ öffnen und <code>winget install --id Cloudflare.cloudflared</code> eingeben. Danach OpMan neu starten.</li>
+<li>In der Leitstelle auf 📡 und dann auf <strong>Internetzugang starten</strong> klicken.</li>
+<li>Erst jetzt QR-Codes und Teilnehmerunterlagen drucken. Die Adresse ist bei jedem Start neu.</li>
+</ol>
+<p>Ohne Passwort ist nichts abrufbar, Positionen sieht nur die Leitstelle mit PIN. Beendet den Zugang nach der Übung.</p>
+
+<h2 id="ki">Geschichten von einer KI (freiwillig)</h2>
+<p>Beim ersten Öffnen fragt OpMan nach einem Schlüssel von Google und zeigt, wie ihr ihn bekommt. Ohne Schlüssel nutzt OpMan eingebaute Vorlagen.</p>
+
+<h2 id="update">Updates</h2>
+<p>Beim Öffnen der Leitstelle sucht OpMan nach einer neuen Version. Installiert wird sie erst, wenn ihr zustimmt. Übungen und Zugangsdaten bleiben erhalten.</p>
+
+<h2 id="hilfe">Wenn etwas nicht klappt</h2>
+<ul>
+<li><strong>„Der Computer wurde durch Windows geschützt“ beim Setup:</strong> Das Setup hat keine gekaufte Signatur. Kommt die Datei von der <a href="https://github.com/jeckersberger/OpMan_GPT/releases">OpMan-Seite auf GitHub</a>, auf <strong>Weitere Informationen</strong> und <strong>Trotzdem ausführen</strong> klicken.</li>
+<li><strong>Seite lädt nicht:</strong> Prüfen, ob das schwarze Fenster offen ist, dann <code>https://localhost:5000</code> öffnen.</li>
+<li><strong>Handy findet den PC nicht:</strong> Beide müssen im selben WLAN sein, kein Gäste-WLAN. Außerdem die Firewall-Freigabe prüfen.</li>
+<li><strong>Entfernen:</strong> Startmenü, <strong>OpMan deinstallieren</strong>. Eure Übungsdaten werden nur gelöscht, wenn ihr zustimmt.</li>
+</ul>
+</body></html>

@@ -37,6 +37,7 @@
       <span id="timerDisplay" role="button" tabindex="0" title="Timer starten oder pausieren" onclick="timerToggle()" onkeydown="if(event.key==='Enter')timerToggle()">00:00</span>
       <button onclick="timerReset()" title="Timer zurücksetzen" aria-label="Timer zurücksetzen">↺</button>
     </div>
+    <button class="navbtn" id="updateHinweis" onclick="showUpdateModal()" hidden>Update verfügbar</button>
     <button class="navbtn" id="lanInfo" title="Handy-Zugang und QR-Codes" onclick="showLanModal()">📡 …</button>
     <details class="menu"><summary>Übung</summary>
       <div class="menu-list">
@@ -177,7 +178,7 @@
   <div id="updateModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:10000;align-items:center;justify-content:center;">
     <div style="background:#111b2e;border:1px solid #223152;border-radius:12px;padding:1.5rem;max-width:450px;width:90%;text-align:center;">
       <h3 style="margin-bottom:.5rem;font-size:1rem;color:#3ddc84;">⬆ App-Update</h3>
-      <p style="font-size:.8rem;color:#a6b3d1;margin-bottom:1rem;">Neueste Version aus <code style="background:#0b1220;padding:.1rem .4rem;border-radius:4px;">main</code> ziehen und App neu starten.</p>
+      <p style="font-size:.8rem;color:#a6b3d1;margin-bottom:1rem;">Neueste Version laden und OpMan neu starten. Nicht während einer laufenden Übung.</p>
       <div id="updateStatus" style="display:none;text-align:left;background:#0b1220;border:1px solid #223152;border-radius:8px;padding:.75rem;margin-bottom:1rem;font-family:monospace;font-size:.75rem;color:#a6b3d1;max-height:200px;overflow-y:auto;white-space:pre-wrap;"></div>
       <div id="updateCheckInfo" style="font-size:.8rem;color:#a6b3d1;margin-bottom:1rem;">Prüfe auf Updates…</div>
       <div style="display:flex;gap:.75rem;justify-content:center;">
@@ -264,7 +265,7 @@
   {% if initial_geodata %}
   <script>window.__INITIAL_GEODATA__ = {{ initial_geodata | tojson }};</script>
   {% endif %}
-  <script src="/static/app.js?v=10"></script>
+  <script src="/static/app.js?v=11"></script>
 {% include '_ki_dialog.html' %}
 </body>
 </html>

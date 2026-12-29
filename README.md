@@ -5,7 +5,16 @@ Läuft lokal im LAN – kein Cloud-Dienst, keine externen Abhängigkeiten im Bet
 
 ---
 
-## Schnellstart
+## Installation unter Windows
+
+`OpMan-Setup-<Version>.exe` von der [Releases-Seite](https://github.com/jeckersberger/OpMan_GPT/releases) laden und dem
+Assistenten folgen. Python ist enthalten, Admin-Rechte sind nicht nötig. Die Anleitung öffnet sich am Ende und liegt im
+Startmenü unter „OpMan“. Updates meldet OpMan in der Leitstelle.
+
+Neue Version veröffentlichen: `VERSION` erhöhen, `windows/bauen.sh` unter Linux ausführen und die Datei aus
+`windows/ausgabe/` an ein GitHub-Release mit dem Tag `v<Version>` anhängen.
+
+## Schnellstart ohne Setup
 
 ```bash
 pip install -r requirements.txt

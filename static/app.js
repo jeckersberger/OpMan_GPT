@@ -1620,8 +1620,9 @@ async function showUpdateModal() {
     if (data.error) {
       info.innerHTML = `<span style="color:#f5c842;">⚠ Konnte nicht prüfen: ${esc(data.error)}</span>`;
     } else if (data.available) {
-      info.innerHTML = `<span style="color:#3ddc84;">✓ ${data.count} neue(s) Commit(s) verfügbar:</span>`;
-      status.style.display = "block";
+      if (data.version) info.innerHTML = `<span style="color:#3ddc84;">Version ${esc(data.version)} ist da. OpMan wird für das Update beendet, eure Daten bleiben erhalten.</span>`;
+      else info.innerHTML = `<span style="color:#3ddc84;">✓ ${data.count} neue(s) Commit(s) verfügbar:</span>`;
+      status.style.display = data.commits.length ? "block" : "none";
       status.textContent = data.commits.join("\n");
     } else {
       info.innerHTML = `<span style="color:#a6b3d1;">✓ Bereits auf dem neuesten Stand.</span>`;
@@ -1631,14 +1632,31 @@ async function showUpdateModal() {
   }
 }
 
+// Einmal je Browser-Sitzung still nachsehen, installiert wird nur auf Klick
+async function sucheUpdateBeimStart() {
+  const btn = document.getElementById("updateHinweis");
+  if (!btn) return;
+  try {
+    let da = sessionStorage.getItem("opmanUpdate");
+    if (da === null) {
+      const data = await (await fetch("/api/update/check")).json();
+      da = data.available ? "1" : "";
+      if (!data.error) sessionStorage.setItem("opmanUpdate", da);
+    }
+    btn.hidden = !da;
+  } catch (e) { /* ohne Internet einfach weiterarbeiten */ }
+}
+setTimeout(sucheUpdateBeimStart, 2000);
+
 async function doAppUpdate() {
+  sessionStorage.removeItem("opmanUpdate");
   const btn = document.getElementById("btnDoUpdate");
   const status = document.getElementById("updateStatus");
   const info = document.getElementById("updateCheckInfo");
   btn.disabled = true;
   btn.textContent = "⏳ Update läuft…";
   status.style.display = "block";
-  status.textContent = "$ git pull origin main\n";
+  status.textContent = "Neue Version wird geladen …\n";
   info.textContent = "";
   try {
     const res = await fetch("/api/update", {method: "POST"});
@@ -1646,6 +1664,11 @@ async function doAppUpdate() {
     if (!data.ok) {
       status.textContent += `\n❌ Fehler bei ${data.step}:\n${data.error}`;
       btn.textContent = "❌ Fehlgeschlagen";
+      return;
+    }
+    if (data.assistent) {
+      status.textContent += "\nDer Installationsassistent öffnet sich. OpMan ist jetzt beendet und startet danach neu.";
+      btn.textContent = "✓ Assistent gestartet";
       return;
     }
     status.textContent += data.git + "\n";

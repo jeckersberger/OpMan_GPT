@@ -9,7 +9,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-os.environ.update(SITE_USER="test", SITE_PASS="test", SECRET_KEY="test")
+os.environ.update(SITE_USER="test", SITE_PASS="test", ADMIN_PIN="4711", SECRET_KEY="test")
 
 import app as app_modul  # noqa: E402
 import fallgenerator as fg  # noqa: E402
@@ -87,7 +87,7 @@ class Routen(unittest.TestCase):
         cls.app = app_modul.create_app()
         cls.c = cls.app.test_client()
         cls.c.post("/api/site-login", json={"user": "test", "pass": "test"})
-        cls.c.post("/api/auth/verify-pin", json={"pin": "1234"})
+        cls.c.post("/api/auth/verify-pin", json={"pin": "4711"})
 
     @classmethod
     def tearDownClass(cls):
@@ -97,6 +97,32 @@ class Routen(unittest.TestCase):
 
     def gebiet(self, **k):
         return {"lat": 48.1, "lng": 11.5, "radius": 600, **k}
+
+    def test_keine_festen_zugangsdaten(self):
+        with mock.patch.dict(os.environ, {"SITE_USER": "", "SITE_PASS": "", "ADMIN_PIN": ""}):
+            with self.app.app_context():       # Bestand mit der alten, öffentlich bekannten PIN
+                cfg = app_modul.db.session.get(app_modul.ExerciseConfig, 1)
+                cfg.admin_pin = "1234"
+                app_modul.db.session.commit()
+            try:
+                c = app_modul.create_app().test_client()
+                z = app_modul._zugangsdaten()
+                self.assertEqual(c.post("/api/site-login", json={"user": "brk", "pass": "falsch"}).status_code, 403)
+                self.assertEqual(c.post("/api/site-login", json={"user": z["site_user"], "pass": z["site_pass"]}).status_code, 200)
+                for pin, code in (("1234", 403), ("", 403), (z["admin_pin"], 200)):
+                    self.assertEqual(c.post("/api/auth/verify-pin", json={"pin": pin}).status_code, code, pin)
+                self.assertEqual(app_modul._w3w_key(), "")
+                key = c.get("/api/push/vapid-key").json["publicKey"]
+                self.assertEqual(len(key), 87)
+            finally:
+                with self.app.app_context():
+                    app_modul.db.session.get(app_modul.ExerciseConfig, 1).admin_pin = "4711"
+                    app_modul.db.session.commit()
+
+    def test_push_schluessel_ist_fuer_pywebpush_lesbar(self):
+        from py_vapid import Vapid
+        v = Vapid.from_string(app_modul._vapid()["private_key"])
+        self.assertIn("Authorization", v.sign({"sub": "mailto:a@b.de", "aud": "https://push.example"}))
 
     def test_datenbank_ist_isoliert(self):
         with self.app.app_context():

@@ -1339,6 +1339,12 @@ function maybeStartGps() {
 
     // Push-Subscription (erstellt Browser-seitig Schlüsselpaar)
     let sub = await reg.pushManager.getSubscription();
+    // Abo gehört zu einem alten Server-Schlüssel → neu anmelden, sonst kommt nichts mehr an
+    const altKey = sub?.options?.applicationServerKey && new Uint8Array(sub.options.applicationServerKey);
+    if (altKey && String(altKey) !== String(applicationServerKey)) {
+      await sub.unsubscribe();
+      sub = null;
+    }
     if (!sub) {
       sub = await reg.pushManager.subscribe({
         userVisibleOnly: true,

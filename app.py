@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import random
@@ -60,30 +61,47 @@ def _emit_refresh(event_type: str = "data") -> None:
 # ---------------------------
 # Web-Push (VAPID)
 # ---------------------------
-_VAPID_KEYS_PATH = os.path.join(os.path.dirname(__file__), "instance", "vapid_keys.json")
-# Fallback: vapid_keys.json im App-Verzeichnis (Legacy / Entwicklung)
-if not os.path.exists(_VAPID_KEYS_PATH):
-    _VAPID_KEYS_PATH = os.path.join(os.path.dirname(__file__), "vapid_keys.json")
-_VAPID_PRIVATE_PEM = None
-_VAPID_PUBLIC_KEY  = None
-if os.path.exists(_VAPID_KEYS_PATH):
-    with open(_VAPID_KEYS_PATH) as _f:
-        _vk = json.load(_f)
-        _VAPID_PRIVATE_PEM = _vk["private_pem"]
-        _VAPID_PUBLIC_KEY  = _vk["public_key_b64"]
+_vapid_cache: dict = {}
+
+
+def _vapid_neu() -> str:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    key = ec.generate_private_key(ec.SECP256R1())
+    pem = key.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8,
+                            serialization.NoEncryption())
+    pub = key.public_key().public_bytes(serialization.Encoding.X962,
+                                        serialization.PublicFormat.UncompressedPoint)
+    return json.dumps({
+        # pywebpush erwartet den Schlüssel als base64url-DER, nicht als PEM-Text
+        "private_key": base64.urlsafe_b64encode(pem).decode().rstrip("="),
+        "public_key_b64": base64.urlsafe_b64encode(pub).decode().rstrip("="),
+    })
+
+
+def _vapid() -> dict:
+    """Schlüsselpaar für Push-Nachrichten; wird beim ersten Bedarf je Installation erzeugt."""
+    if not _vapid_cache:
+        try:
+            _vapid_cache.update(json.loads(_instance_datei("vapid_keys.json", _vapid_neu)))
+        except (OSError, ValueError, ImportError) as e:
+            print(f"[WARNUNG] Push-Schlüssel nicht verfügbar: {e}", flush=True)
+    return _vapid_cache
 
 
 def _send_push(subscription_info: dict, title: str, body: str):
     """Sendet eine Web-Push-Nachricht an ein einzelnes Abonnement."""
-    if not _VAPID_PRIVATE_PEM:
+    vapid = _vapid()
+    private_key = vapid.get("private_key") or vapid.get("private_pem")
+    if not private_key:
         return
     try:
         from pywebpush import webpush, WebPushException
         webpush(
             subscription_info=subscription_info,
             data=json.dumps({"title": title, "body": body}),
-            vapid_private_key=_VAPID_PRIVATE_PEM,
-            vapid_claims={"sub": "mailto:evt@brk-feucht.local"},
+            vapid_private_key=private_key,
+            vapid_claims={"sub": "mailto:admin@opman.local"},
         )
     except Exception:
         pass
@@ -149,7 +167,10 @@ def _fmt_dt(dt):
 # ---------------------------
 # what3words API
 # ---------------------------
-W3W_API_KEY = os.environ.get("W3W_API_KEY", "") or "2ZJ55EYB"
+def _w3w_key() -> str:
+    return os.environ.get("W3W_API_KEY", "").strip() or _zugangsdaten().get("w3w_api_key", "")
+
+
 W3W_CACHE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "instance", "w3w_cache.json")
 STARTPUNKT_W3W = "dulden.ausgehend.erscheinende"
 
@@ -183,7 +204,7 @@ def resolve_w3w(words: str):
 
     url = (
         "https://api.what3words.com/v3/convert-to-coordinates"
-        f"?key={W3W_API_KEY}&words={urllib.parse.quote(clean)}&format=json"
+        f"?key={_w3w_key()}&words={urllib.parse.quote(clean)}&format=json"
     )
     lat, lng = None, None
     # Try 1: direct connection (bypass HTTP_PROXY / HTTPS_PROXY env vars)
@@ -216,11 +237,11 @@ def resolve_w3w(words: str):
 
 def reverse_w3w(lat: float, lng: float):
     """Reverse geocode GPS coordinates to a what3words address. Returns None on error."""
-    if not W3W_API_KEY:
+    if not _w3w_key():
         return None
     url = (
         "https://api.what3words.com/v3/convert-to-3wa"
-        f"?key={W3W_API_KEY}&coordinates={lat},{lng}&language=de&format=json"
+        f"?key={_w3w_key()}&coordinates={lat},{lng}&language=de&format=json"
     )
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -241,6 +262,62 @@ def reverse_w3w(lat: float, lng: float):
     return None
 
 
+def _instance_datei(name: str, erzeugen) -> str:
+    """Liest instance/<name>; fehlt die Datei, wird sie einmalig mit erzeugen() angelegt.
+
+    Mehrere gunicorn-Worker starten gleichzeitig. os.link legt die fertige Datei atomar an,
+    deshalb gewinnt genau einer und alle lesen denselben Inhalt.
+    """
+    ordner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "instance")
+    pfad = os.path.join(ordner, name)
+    if not os.path.exists(pfad) or os.path.getsize(pfad) == 0:
+        os.makedirs(ordner, exist_ok=True)
+        if os.path.exists(pfad):
+            os.remove(pfad)
+        tmp = f"{pfad}.{os.getpid()}.tmp"
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            f.write(erzeugen())
+        try:
+            os.link(tmp, pfad)
+            print(f"[startup] {pfad} neu angelegt", flush=True)
+        except FileExistsError:
+            pass
+        except OSError:              # Dateisystem ohne Hardlinks
+            os.replace(tmp, pfad)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+    with open(pfad, encoding="utf-8") as f:
+        return f.read().strip()
+
+
+def _zugangsdaten() -> dict:
+    """Login, Admin-PIN und what3words-Key dieser Installation (instance/zugangsdaten.json).
+
+    Umgebungsvariablen haben Vorrang. Nichts davon gehört ins Repository.
+    """
+    import secrets as _sec
+
+    def neu():
+        pin = "1234"
+        while pin == "1234" or len(set(pin)) == 1:
+            pin = f"{_sec.randbelow(10000):04d}"
+        # Ohne leicht verwechselbare Zeichen, weil Teilnehmer das Passwort am Handy abtippen
+        pw = "-".join("".join(_sec.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(4)) for _ in range(3))
+        return json.dumps({"site_user": "brk", "site_pass": pw, "admin_pin": pin, "w3w_api_key": ""}, indent=2)
+
+    pfad = os.path.join(os.path.dirname(os.path.abspath(__file__)), "instance", "zugangsdaten.json")
+    try:
+        daten = json.loads(_instance_datei("zugangsdaten.json", neu))
+    except ValueError as e:
+        raise RuntimeError(f"{pfad} ist kein gültiges JSON: {e}") from e
+    return {k: str(v).strip() for k, v in daten.items()}
+
+
+def _start_pin() -> str:
+    return os.environ.get("ADMIN_PIN", "").strip() or _zugangsdaten().get("admin_pin", "")
+
+
 def _get_persistent_secret() -> str:
     """Liefert einen stabilen SECRET_KEY – auch ohne .env-Datei.
 
@@ -253,28 +330,12 @@ def _get_persistent_secret() -> str:
     if env_key and env_key != "bitte-aendern-openssl-rand-hex-32":
         return env_key
 
-    key_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "instance", "secret_key")
-    # Versuche existierenden Key zu lesen
-    if os.path.exists(key_file):
-        try:
-            with open(key_file) as f:
-                stored = f.read().strip()
-            if stored:
-                return stored
-        except Exception:
-            pass
-
-    # Neuen Key generieren und persistent speichern
     import secrets as _sec
-    new_key = _sec.token_hex(32)
-    os.makedirs(os.path.dirname(key_file), exist_ok=True)
     try:
-        with open(key_file, "w") as f:
-            f.write(new_key)
-        print(f"[startup] SECRET_KEY generiert und gespeichert in {key_file}", flush=True)
-    except Exception as e:
+        return _instance_datei("secret_key", lambda: _sec.token_hex(32))
+    except OSError as e:
         print(f"[WARNUNG] SECRET_KEY konnte nicht gespeichert werden: {e}", flush=True)
-    return new_key
+        return _sec.token_hex(32)
 
 
 def create_app():
@@ -399,7 +460,7 @@ def create_app():
             "ALTER TABLE exercise_config ADD COLUMN base_url VARCHAR(300) DEFAULT ''",
             "ALTER TABLE radio_log ADD COLUMN marked BOOLEAN NOT NULL DEFAULT 0",
             "ALTER TABLE radio_log ADD COLUMN note TEXT",
-            "ALTER TABLE exercise_config ADD COLUMN admin_pin VARCHAR(4) NOT NULL DEFAULT '1234'",
+            "ALTER TABLE exercise_config ADD COLUMN admin_pin VARCHAR(4) NOT NULL DEFAULT ''",
             # Bestehende Installationen behalten ihre bisherigen Bezeichnungen,
             # Neuinstallationen bekommen die neutralen Vorgaben aus models.py.
             "ALTER TABLE exercise_config ADD COLUMN org_name VARCHAR(120) NOT NULL DEFAULT 'BRK Bereitschaft Feucht'",
@@ -450,8 +511,12 @@ def create_app():
             if db.session.get(CaseDoc, cd_row.id) is None:
                 db.session.add(CaseDoc(id=cd_row.id))
         # ExerciseConfig Singleton
-        if db.session.get(ExerciseConfig, 1) is None:
-            db.session.add(ExerciseConfig(id=1, evt_count=6))
+        cfg = db.session.get(ExerciseConfig, 1)
+        if cfg is None:
+            db.session.add(ExerciseConfig(id=1, evt_count=6, admin_pin=_start_pin()))
+        elif os.environ.get("ADMIN_PIN", "").strip() or cfg.admin_pin in ("", "1234"):
+            # Die frühere Standard-PIN steht öffentlich im Repository und gilt deshalb nicht mehr
+            cfg.admin_pin = _start_pin()
         db.session.commit()
 
         # Seed default progress steps (Verlaufskarten) for each case
@@ -518,8 +583,10 @@ def create_app():
     # ---------------------------
     _SITE_COOKIE = "opman_site_token"
     _SITE_TOKEN_MAX_AGE = 365 * 24 * 3600  # 1 Jahr
-    _SITE_USER = os.environ.get("SITE_USER", "") or "brk"
-    _SITE_PASS = os.environ.get("SITE_PASS", "") or "funkuebung"
+    _SITE_USER = os.environ.get("SITE_USER", "").strip() or _zugangsdaten().get("site_user", "")
+    _SITE_PASS = os.environ.get("SITE_PASS", "").strip() or _zugangsdaten().get("site_pass", "")
+    if not _SITE_USER or not _SITE_PASS:
+        raise RuntimeError("Benutzername oder Passwort fehlt: SITE_USER/SITE_PASS setzen oder instance/zugangsdaten.json ergänzen.")
 
     def _make_site_token() -> str:
         """Erzeugt ein signiertes Token für den Site-Zugang."""
@@ -549,7 +616,8 @@ def create_app():
         data = request.get_json(force=True)
         user = str(data.get("user", "")).strip()
         pw = str(data.get("pass", "")).strip()
-        if user != _SITE_USER or pw != _SITE_PASS:
+        if not (hmac.compare_digest(user.encode(), _SITE_USER.encode())
+                and hmac.compare_digest(pw.encode(), _SITE_PASS.encode())):
             return jsonify({"ok": False, "error": "Falsche Zugangsdaten"}), 403
         token = _make_site_token()
         resp = make_response(jsonify({"ok": True}))
@@ -602,7 +670,9 @@ def create_app():
         if not token:
             return False
         cfg = db.session.get(ExerciseConfig, 1)
-        pin = cfg.admin_pin if cfg else "1234"
+        pin = cfg.admin_pin if cfg else ""
+        if not pin:
+            return False
         return hmac.compare_digest(token, _make_admin_token(pin))
 
     def admin_required(f):
@@ -640,8 +710,8 @@ def create_app():
         data = request.get_json(force=True)
         pin = str(data.get("pin", "")).strip()
         cfg = db.session.get(ExerciseConfig, 1)
-        correct = cfg.admin_pin if cfg else "1234"
-        if pin != correct:
+        correct = cfg.admin_pin if cfg else ""
+        if not correct or not hmac.compare_digest(pin.encode(), correct.encode()):
             return jsonify({"ok": False, "error": "Falsche PIN"}), 403
         token = _make_admin_token(pin)
         resp = make_response(jsonify({"ok": True}))
@@ -826,7 +896,7 @@ def create_app():
         results = {}
         test_url = (
             f"https://api.what3words.com/v3/convert-to-coordinates"
-            f"?key={W3W_API_KEY}&words=filled.count.soap&format=json"
+            f"?key={_w3w_key()}&words=filled.count.soap&format=json"
         )
         # Direct (no proxy)
         t0 = time.time()
@@ -1235,7 +1305,7 @@ def create_app():
         diag = None
         if failed:
             try:
-                test_url = f"https://api.what3words.com/v3/convert-to-coordinates?key={W3W_API_KEY}&words=filled.count.soap&format=json"
+                test_url = f"https://api.what3words.com/v3/convert-to-coordinates?key={_w3w_key()}&words=filled.count.soap&format=json"
                 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
                 with opener.open(test_url, timeout=5) as resp:
                     test_data = json.loads(resp.read().decode())
@@ -2324,7 +2394,7 @@ function show(id){
     # ---------------------------
     @app.get("/api/push/vapid-key")
     def get_vapid_key():
-        return jsonify({"publicKey": _VAPID_PUBLIC_KEY or ""})
+        return jsonify({"publicKey": _vapid().get("public_key_b64", "")})
 
     @app.post("/api/push/subscribe")
     def push_subscribe():
@@ -2653,7 +2723,7 @@ function show(id){
                 cfg_data = raw["config"]
                 config = ExerciseConfig.query.filter_by(id=1).first()
                 if config is None:
-                    config = ExerciseConfig(id=1)
+                    config = ExerciseConfig(id=1, admin_pin=_start_pin())
                     db.session.add(config)
                 if "evt_count" in cfg_data:
                     config.evt_count = int(cfg_data["evt_count"])

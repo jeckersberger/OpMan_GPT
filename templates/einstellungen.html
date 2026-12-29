@@ -31,8 +31,8 @@
   <label class="field">Träger für die Datenschutzerklärung (z.B. Kreisverband)
     <textarea name="verantwortlich">{{ cfg.verantwortlich or '' }}</textarea></label>
 
-  <h2>RMI-Codes der Vorlagen</h2>
-  <p>Aus RMI, Alter und Sichtungskategorie entsteht der PZC-Sollwert. Bitte mit der Liste eures Rettungsdienstbereichs abgleichen. Vorlagen ohne Code bekommen keinen PZC-Sollwert.</p>
+  <h2>PZC (IVENA): RMI-Codes der Vorlagen</h2>
+  <p>Der Patientenzuweisungscode (PZC), mit dem Patienten in IVENA angemeldet werden, besteht aus RMI, Alter und Sichtungskategorie, z.B. 211 + 27 + 1 = 211271. Bitte die RMI-Codes mit der IVENA-Liste eures Rettungsdienstbereichs abgleichen. Vorlagen ohne Code bekommen keinen PZC-Sollwert.</p>
   <table>
     <thead><tr><th>Vorlage</th><th>SK</th><th>RMI</th></tr></thead>
     <tbody>

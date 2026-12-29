@@ -1,0 +1,3 @@
+# Windows-Zeilenenden machen Shell-Skripte unter Linux unbrauchbar
+*.sh text eol=lf
+.env.example text eol=lf

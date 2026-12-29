@@ -11,6 +11,13 @@ services:
       # Pflicht: starkes zufälliges Secret setzen (z.B. openssl rand -hex 32)
       SECRET_KEY: "${SECRET_KEY}"
 
+      # Login, Admin-PIN (4 Ziffern) und what3words-Key.
+      # Leer = Werte aus instance/zugangsdaten.json (wird beim ersten Start erzeugt)
+      SITE_USER: "${SITE_USER:-}"
+      SITE_PASS: "${SITE_PASS:-}"
+      ADMIN_PIN: "${ADMIN_PIN:-}"
+      W3W_API_KEY: "${W3W_API_KEY:-}"
+
       # Anzahl gunicorn-Worker (Faustregel: 2 × CPU-Kerne + 1)
       GUNICORN_WORKERS: "${GUNICORN_WORKERS:-2}"
 

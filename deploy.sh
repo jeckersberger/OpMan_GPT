@@ -64,6 +64,7 @@ After=network.target
 User=${APP_USER}
 Group=${APP_USER}
 WorkingDirectory=${APP_DIR}
+EnvironmentFile=-${APP_DIR}/.env
 ExecStart=${VENV_DIR}/bin/gunicorn --workers 2 --bind 127.0.0.1:5000 "app:create_app()"
 Restart=always
 RestartSec=5
@@ -115,4 +116,5 @@ echo "=============================================="
 echo "  Fertig!"
 echo "  Die App ist erreichbar unter:"
 echo "  https://${DOMAIN}"
+echo "  Login und PIN: ${APP_DIR}/instance/zugangsdaten.json"
 echo "=============================================="

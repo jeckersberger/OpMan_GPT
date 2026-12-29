@@ -17,6 +17,28 @@ Für iOS/Android (HTTPS erforderlich): Zertifikat unter `http://<IP>:5000/cert` 
 
 ---
 
+## Zugangsdaten
+
+Im Repository stehen keine Zugangsdaten. Beim ersten Start legt OpMan `instance/zugangsdaten.json` an:
+
+| Eintrag | Bedeutung | Umgebungsvariable (hat Vorrang) |
+|---|---|---|
+| `site_user`, `site_pass` | Login zur App, auch für die Teilnehmer | `SITE_USER`, `SITE_PASS` |
+| `admin_pin` | PIN für die Leitstelle (4 Ziffern) | `ADMIN_PIN` |
+| `w3w_api_key` | eigener what3words-Key (optional) | `W3W_API_KEY` |
+
+Passwort und PIN werden zufällig erzeugt. Nach Änderungen OpMan neu starten. Die PIN aus der Datei gilt nur
+für neue Installationen und als Ersatz der alten Standard-PIN; später lässt sie sich über `ADMIN_PIN` ändern.
+Ohne what3words-Key bekommen die Trupps Kartenlinks.
+
+Der Schlüssel für Push-Nachrichten wird je Installation in `instance/vapid_keys.json` erzeugt.
+
+**Update von einer älteren Version:** Der frühere Standard-Login und die Standard-PIN gelten nicht mehr. Alle Geräte
+müssen sich neu anmelden. Den what3words-Key einmal eintragen und die EVT-App auf den Handys einmal öffnen, damit
+Push-Nachrichten wieder ankommen.
+
+---
+
 ## Funktionsübersicht
 
 ### Leitstellenansicht (`/`)
@@ -76,7 +98,7 @@ Die Vorlagen stehen in `fallgenerator.py`. **Medizinische Inhalte vor der Übung
 ### Einstellungen für die eigene Bereitschaft (`/einstellungen`)
 
 Name der Bereitschaft, Funkrufname der Führungsstelle, Träger für die Datenschutzerklärung und die
-RMI-Codes der Vorlagen. Der PZC-Sollwert ergibt sich aus RMI + Alter + Sichtungskategorie. Bei mehreren Vorlagen
+RMI-Codes der Vorlagen. Der PZC-Sollwert (Patientenzuweisungscode aus IVENA) ergibt sich aus RMI + Alter + Sichtungskategorie. Bei mehreren Vorlagen
 ist noch kein RMI hinterlegt; bitte mit der Liste des eigenen Rettungsdienstbereichs ergänzen.
 
 ---

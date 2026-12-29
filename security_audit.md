@@ -74,8 +74,8 @@ Eine Flask-basierte Einsatzleiter-Web-App für Sanitätsübungen des BRK Feucht.
 **Bewertung:**
 - ✅ HTTPS/TLS verfügbar
 - ❌ `SECRET_KEY` hat einen bekannten Fallback-Wert (`"dev-only-change-in-production"` in `app.py:179`)
-- ❌ W3W API-Key hardcoded als Fallback (`app.py:112`)
-- ❌ VAPID-Keys (`vapid_keys.json`) im Repository eingecheckt
+- ✅ (behoben 12/2026, früher im Code) W3W API-Key hardcoded als Fallback (`app.py:112`)
+- ✅ (behoben 12/2026, alte Schlüssel bleiben im Git-Verlauf und sind ungültig zu machen) VAPID-Keys (`vapid_keys.json`) im Repository eingecheckt
 
 **Empfehlung:** SECRET_KEY ohne Fallback konfigurieren (Fehler werfen wenn nicht gesetzt). API-Key nur aus Umgebungsvariable lesen. VAPID-Keys aus dem Repo entfernen.
 

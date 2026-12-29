@@ -11,8 +11,8 @@ Läuft lokal im LAN – kein Cloud-Dienst, keine externen Abhängigkeiten im Bet
 Assistenten folgen. Python ist enthalten, Admin-Rechte sind nicht nötig. Die Anleitung öffnet sich am Ende und liegt im
 Startmenü unter „OpMan“. Updates meldet OpMan in der Leitstelle.
 
-Neue Version veröffentlichen: `VERSION` erhöhen, `windows/bauen.sh` unter Linux ausführen und die Datei aus
-`windows/ausgabe/` an ein GitHub-Release mit dem Tag `v<Version>` anhängen.
+Neue Version veröffentlichen: Nummer in `VERSION` erhöhen, `windows/Neu.md` anpassen und auf `main` bringen. Dann auf GitHub
+unter **Actions → Windows-Setup → Run workflow** starten. GitHub baut das Setup, prüft es unter Windows und stellt es online.
 
 ## Schnellstart ohne Setup
 

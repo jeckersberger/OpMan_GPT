@@ -1,0 +1,60 @@
+# Baut das Windows-Setup und prüft es auf einem echten Windows.
+# Veröffentlicht wird nur, wenn jemand den Ablauf unter „Actions“ von Hand auf main startet.
+name: Windows-Setup
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["*.py", VERSION, requirements.txt, "templates/**", "static/**", "windows/**", ".github/workflows/windows-setup.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bauen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis && pip install -q pillow
+      - run: pip install -q -r requirements.txt
+      - name: Tests
+        run: |
+          cd tests
+          for t in test_*.py; do python -W ignore -m unittest "${t%.py}"; done
+      - run: ./windows/bauen.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: setup, path: windows/ausgabe/*.exe, if-no-files-found: error }
+
+  pruefen:
+    needs: bauen
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: setup, path: setup }
+      - name: Installieren, starten, aktualisieren, deinstallieren
+        shell: pwsh
+        run: ./windows/pruefen.ps1 (Get-ChildItem setup/*.exe).FullName
+
+  veroeffentlichen:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: pruefen
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: setup, path: setup }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(cat VERSION)
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "::error::Version $V gibt es schon. Erst die Nummer in VERSION erhöhen."; exit 1
+          fi
+          gh release create "v$V" setup/*.exe --target "$GITHUB_SHA" --title "OpMan $V" --notes-file windows/Neu.md
